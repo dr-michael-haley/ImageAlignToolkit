@@ -1,0 +1,523 @@
+"""ImageAlignToolkit workstation service and headless compute entry point."""
+
+import argparse
+import base64
+import io
+import json
+import math
+import re
+import secrets
+import subprocess
+import sys
+import threading
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+import numpy as np
+from PIL import Image
+from scipy.ndimage import map_coordinates
+
+from automatic import worker_python
+from display import render_layers
+from experiment import EXPERIMENT, ExperimentRun
+from project import Project, crop_descriptor
+from readers import CroppedSlide, contrast_window, display_image, fit_size, image_url
+
+
+def query_channel(desc, value):
+    if desc["rgb"]:
+        return None
+    channel = int(value)
+    if not 0 <= channel < len(desc["channels"]):
+        raise ValueError("Unknown display channel")
+    return channel
+
+
+def render_display(desc, value, read_plane):
+    """Display one channel or add false-coloured, independently windowed planes."""
+    if not isinstance(value, str) or not value.startswith("mix:"):
+        return read_plane(query_channel(desc, value))
+    if desc["rgb"]:
+        raise ValueError("RGB slides use their original colours")
+    layers = value[4:].split(",")
+    if len(layers) > len(desc["channels"]):
+        raise ValueError("Too many display channels")
+    result = None
+    seen = set()
+    for layer in layers:
+        match = re.fullmatch(r"(\d+):([0-9a-fA-F]{6})", layer)
+        if not match:
+            raise ValueError("Select at least one channel and a valid display colour")
+        c = query_channel(desc, match[1])
+        if c in seen:
+            raise ValueError("Duplicated display channel")
+        seen.add(c)
+        plane = np.asarray(read_plane(c), dtype=np.uint16)
+        color = np.frombuffer(bytes.fromhex(match[2]), dtype=np.uint8)
+        tinted = (plane[..., None] * color + 127) // 255
+        result = tinted if result is None else np.minimum(result + tinted, 255)
+    return Image.fromarray(result.astype(np.uint8))
+
+
+def aligned_overview(project, payload):
+    reference, plans = project.validate(payload["job"])
+    if len(plans) != 1:
+        raise ValueError("Preview one moving slide at a time")
+    target, moving, mapping, stats = plans[0]
+
+    def region_overview(slide, selected):
+        with project.locks[slide["id"]]:
+            crop = CroppedSlide(project.reader(slide["id"]), slide["box"])
+            if isinstance(selected, str) and selected.startswith("v1:"):
+                return render_layers(slide, selected, crop.overview)
+
+            def read(c):
+                raw = crop.overview(c)
+                return display_image(raw, contrast_window(raw))
+
+            return render_display(slide, selected, read)
+
+    underlay = image_url(region_overview(reference, payload.get("referenceChannel", 0)))
+    raw = np.asarray(region_overview(moving, payload["channel"]))
+    w, h = fit_size(reference["width"], reference["height"], 1000)
+    yy, xx = np.mgrid[:h, :w]
+    grid = np.column_stack(
+        [
+            (xx.ravel() + 0.5) * reference["width"] / w - 0.5,
+            (yy.ravel() + 0.5) * reference["height"] / h - 0.5,
+        ]
+    )
+    # Chunking limits temporary TPS kernel matrices on large point sets.
+    transformed = np.concatenate(
+        [mapping(part) for part in np.array_split(grid, math.ceil(len(grid) / 8192))]
+    )
+    coords = (
+        (transformed + 0.5)
+        * [raw.shape[1] / moving["width"], raw.shape[0] / moving["height"]]
+        - 0.5
+    ).T[::-1]
+    order = 0 if target["interpolation"] == "nearest" else 1
+    if raw.ndim == 3:
+        result = np.stack(
+            [
+                map_coordinates(raw[..., c], coords, order=order, mode="nearest")
+                for c in range(3)
+            ],
+            axis=-1,
+        )
+    else:
+        result = map_coordinates(raw, coords, order=order, mode="nearest")
+    valid = np.round(transformed, 8)
+    result[
+        np.any(
+            (valid < 0) | (valid > [moving["width"] - 1, moving["height"] - 1]), axis=1
+        )
+    ] = 0
+    image = Image.fromarray(result.reshape(h, w, *raw.shape[2:]))
+    data = io.BytesIO()
+    image.save(data, "PNG")
+    return dict(
+        referenceUrl=underlay,
+        url="data:image/png;base64," + base64.b64encode(data.getvalue()).decode(),
+        **stats,
+    )
+
+
+def serve(project, output, port, launch=False, *, state=None, submitted=None):
+    """Serve a workstation, optionally carrying its session across a local relocation."""
+    token = secrets.token_urlsafe()
+    lock = threading.Lock()
+    state = {"status": "idle"} if state is None else state.copy()
+    picker_lock = threading.Lock()
+
+    class Handler(SimpleHTTPRequestHandler):
+        def reply(self, data, mime="application/json", code=200, cache="no-store"):
+            if mime == "application/json":
+                data = json.dumps(data, allow_nan=False).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", mime)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", cache)
+            self.end_headers()
+            self.wfile.write(data)
+
+        def local(self):
+            return self.headers.get("Host") in {
+                f"127.0.0.1:{self.server.server_port}",
+                f"localhost:{self.server.server_port}",
+            }
+
+        def do_GET(self):
+            if not self.local():
+                return self.send_error(403)
+            url = urlsplit(self.path)
+            if not url.path.startswith("/api/"):
+                return super().do_GET()
+            try:
+                if url.path == "/api/workspace":
+                    manifest = project.manifest()
+                    return self.reply(
+                        dict(
+                            **manifest,
+                            locations={
+                                s["id"]: str(project.paths[s["id"]])
+                                for s in manifest["slides"]
+                            },
+                            regionJobs=True,
+                            slideImport=True,
+                            displayControls=True,
+                            experimentQueue=True,
+                            valisWorker=worker_python().is_file(),
+                            token=token,
+                            output=str(output.resolve()),
+                        )
+                    )
+                if url.path == "/api/status":
+                    with lock:
+                        info = state.copy()
+                    return self.reply(info)
+                if url.path == "/api/submitted-experiment":
+                    with lock:
+                        document = submitted
+                    if document is None:
+                        raise ValueError(
+                            "There is no submitted experiment in this session"
+                        )
+                    return self.reply(document)
+                query = {k: v[0] for k, v in parse_qs(url.query).items()}
+                key = query["id"]
+                desc = project.slides[key]
+                if url.path == "/api/thumbnail":
+                    box = (
+                        [int(v) for v in query["box"].split(",")]
+                        if "box" in query
+                        else [0, 0, desc["width"], desc["height"]]
+                    )
+                    crop_descriptor(desc, box)
+                    with project.locks[key]:
+                        slide = CroppedSlide(project.reader(key), box)
+                        raw = slide.overview(
+                            query_channel(desc, query.get("c", 0)), 192
+                        )
+                        thumb = display_image(raw, contrast_window(raw))
+                    buf = io.BytesIO()
+                    thumb.save(buf, "JPEG", quality=85)
+                    return self.reply(
+                        buf.getvalue(), "image/jpeg", cache="private, max-age=3600"
+                    )
+                if url.path == "/api/display":
+                    return self.reply(project.display_info(key))
+                if url.path == "/api/overview":
+                    return self.reply(
+                        project.overview(key, query_channel(desc, query.get("c", 0)))
+                    )
+                if url.path != "/api/tile":
+                    return self.send_error(404)
+                level, tx, ty = (int(query[k]) for k in ("level", "x", "y"))
+                top = math.ceil(math.log2(max(desc["width"], desc["height"])))
+                if not 0 <= level <= top or min(tx, ty) < 0:
+                    raise ValueError("Invalid tile")
+                ds = 2 ** (top - level)
+                x, y = tx * 256 * ds, ty * 256 * ds
+                w, h = (
+                    min(256 * ds, desc["width"] - x),
+                    min(256 * ds, desc["height"] - y),
+                )
+                if min(w, h) <= 0:
+                    raise ValueError("Tile outside slide")
+                with project.locks[key]:
+
+                    def raw(c):
+                        return project.reader(key).read(
+                            (x, y, w, h), (math.ceil(w / ds), math.ceil(h / ds)), c
+                        )
+
+                    spec = query.get("c", "0")
+                    if spec.startswith("v1:"):
+                        tile = render_layers(desc, spec, raw)
+                    else:
+                        tile = render_display(
+                            desc,
+                            spec,
+                            lambda c: display_image(
+                                raw(c), project.overview(key, c)["window"]
+                            ),
+                        )
+                buf = io.BytesIO()
+                tile.save(buf, "JPEG", quality=90)
+                return self.reply(buf.getvalue(), "image/jpeg")
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                return
+            except Exception as err:  # noqa: BLE001 - report reader and worker errors to the UI
+                return self.reply({"error": str(err)}, code=400)
+
+        def do_POST(self):
+            nonlocal submitted
+            if not self.local() or self.headers.get("X-Register-Session") != token:
+                return self.send_error(403)
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                if not 0 < length <= 8 * 1024**2:
+                    raise ValueError("Job must be smaller than 8 MiB")
+                data = json.loads(self.rfile.read(length))
+                if self.path == "/api/output-folder":
+                    if not picker_lock.acquire(blocking=False):
+                        raise ValueError("A workstation file picker is already open")
+                    try:
+                        start = Path(data.get("directory") or output).expanduser()
+                        picker = subprocess.run(
+                            [
+                                sys.executable,
+                                str(Path(__file__).with_name("pick_inputs.py")),
+                                "output",
+                                str(start if start.is_dir() else project.root),
+                            ],
+                            check=False,
+                            capture_output=True,
+                            text=True,
+                        )
+                        if picker.returncode:
+                            raise ValueError(
+                                "Enter the destination path or open the folder picker on the workstation desktop"
+                            )
+                        paths = json.loads(picker.stdout)
+                        return self.reply({"directory": paths[0] if paths else None})
+                    finally:
+                        picker_lock.release()
+                if self.path == "/api/add-slides":
+                    mode = data.get("mode")
+                    if mode in ("files", "folder"):
+                        if not picker_lock.acquire(blocking=False):
+                            return self.reply(
+                                {"error": "A workstation picker is already open."},
+                                code=409,
+                            )
+                        try:
+                            result = subprocess.run(
+                                [
+                                    sys.executable,
+                                    str(Path(__file__).with_name("pick_inputs.py")),
+                                    mode,
+                                    str(project.root),
+                                ],
+                                capture_output=True,
+                                text=True,
+                                check=False,
+                            )
+                        finally:
+                            picker_lock.release()
+                        if result.returncode:
+                            raise ValueError(
+                                "Could not open the workstation picker. Enter the file or folder paths instead."
+                            )
+                        paths = json.loads(result.stdout)
+                    elif mode == "paths":
+                        paths = data.get("paths")
+                        if not isinstance(paths, list) or not all(
+                            isinstance(p, str)
+                            and p
+                            and Path(p).expanduser().is_absolute()
+                            for p in paths
+                        ):
+                            raise ValueError(
+                                "Enter absolute file or folder paths on the workstation"
+                            )
+                    else:
+                        raise ValueError("Choose files or a slide folder")
+                    ids, warnings = project.add_inputs(paths)
+                    if paths and not ids and not warnings:
+                        warnings.append(
+                            "No slides found. Select the marker files or their parent folder."
+                        )
+                    return self.reply(
+                        {
+                            "slides": [project.slides[k] for k in ids],
+                            "locations": {k: str(project.paths[k]) for k in ids},
+                            "warnings": warnings,
+                        }
+                    )
+                if self.path == "/api/preview":
+                    return self.reply(aligned_overview(project, data))
+                if self.path != "/api/run":
+                    return self.send_error(404)
+                experiment = None
+                if data.get("schema") == EXPERIMENT:
+                    destination = data.get("output", {}).get("directory", "")
+                    if not isinstance(destination, str) or (
+                        destination and not Path(destination).expanduser().is_absolute()
+                    ):
+                        raise ValueError(
+                            "Use an absolute workstation path for the output folder"
+                        )
+                    experiment = ExperimentRun(
+                        project,
+                        data,
+                        Path(destination).expanduser() if destination else output,
+                    )
+                else:
+                    project.plan_exports(data, preflight=True)
+                with lock:
+                    if state["status"] == "running":
+                        return self.reply(
+                            {"error": "The workstation is already processing a job"},
+                            code=409,
+                        )
+                    if experiment:
+                        experiment.prepare()
+                        submitted = data
+                        state.clear()
+                        state.update(
+                            experiment.state,
+                            jobs=[dict(row) for row in experiment.state["jobs"]],
+                        )
+                    else:
+                        submitted = None
+                        state.clear()
+                        state.update(
+                            status="running", progress=0, label="Starting export"
+                        )
+
+                def publish(snapshot):
+                    with lock:
+                        state.update(snapshot)
+
+                def progress(label, fraction):
+                    with lock:
+                        state.update(progress=fraction, label=label)
+
+                def run():
+                    try:
+                        if experiment:
+                            experiment.execute(publish)
+                            return
+                        folder = project.execute(data, output, progress)
+                        result = {
+                            "status": "complete",
+                            "folder": str(folder),
+                            "progress": 1,
+                        }
+                    except Exception as err:  # noqa: BLE001 - report reader and worker errors to the UI
+                        result = {"status": "failed", "error": str(err)}
+                    with lock:
+                        state.update(result)
+
+                threading.Thread(target=run).start()
+                return self.reply({"status": "running"}, code=202)
+            except Exception as err:  # noqa: BLE001 - report reader and worker errors to the UI
+                return self.reply({"error": str(err)}, code=400)
+
+        def log_request(self, code="-", size="-"):
+            if isinstance(code, int) and code >= 400:
+                super().log_request(code, size)
+
+    handler = partial(Handler, directory=str(Path(__file__).parent / "web"))
+    with ThreadingHTTPServer(("127.0.0.1", port), handler) as server:
+        url = f"http://127.0.0.1:{server.server_port}"
+        print(f"Open {url}  |  {len(project.slides)} slide(s)", flush=True)
+        if launch:
+            import webbrowser
+
+            webbrowser.open(url)
+        server.serve_forever()
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="ImageAlignToolkit bioimage registration workstation"
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    web = commands.add_parser("serve", help="Open a workstation registration session")
+    web.add_argument("--port", type=int, default=8765)
+    commands.add_parser(
+        "workstation", help="Choose slides and output folders, then open the browser"
+    )
+    portable = commands.add_parser(
+        "prepare", help="Build a portable browser overview workspace"
+    )
+    portable.add_argument("workspace", type=Path)
+    worker = commands.add_parser("run", help="Run a saved registration job")
+    worker.add_argument("job", type=Path)
+    for cmd in (web, portable, worker):
+        cmd.add_argument(
+            "--slides",
+            required=True,
+            nargs="+",
+            type=Path,
+            help="One or more scanner files or dataset folders",
+        )
+    for cmd in (web, worker):
+        cmd.add_argument(
+            "--output",
+            required=True,
+            type=Path,
+            help="Destination for registered pyramids",
+        )
+    args = parser.parse_args()
+    if args.command == "workstation":
+        from tkinter import Tk, filedialog
+
+        window = Tk()
+        window.withdraw()
+        try:
+            source = filedialog.askdirectory(
+                title="Choose the folder containing your slides", parent=window
+            )
+            if not source:
+                return
+            destination = filedialog.askdirectory(
+                title="Choose the output folder for aligned pyramids", parent=window
+            )
+            if not destination:
+                return
+            args.slides, args.output = [Path(source)], Path(destination)
+        finally:
+            window.destroy()
+    first = args.slides[0].expanduser().resolve(strict=True)
+    project = Project(first if first.is_dir() else first.parent, args.slides)
+    try:
+        for warning in project.warnings:
+            print(warning, file=sys.stderr)
+        if args.command == "workstation":
+            serve(project, args.output, 0, launch=True)
+        elif args.command == "serve":
+            serve(project, args.output, args.port)
+        elif args.command == "prepare":
+            manifest = project.manifest(portable=True)
+            with args.workspace.open("x", encoding="utf-8") as stream:
+                json.dump(manifest, stream, allow_nan=False)
+            print(args.workspace.resolve())
+        else:
+            job = json.loads(args.job.read_text(encoding="utf-8"))
+            last = -1
+
+            def report(label, fraction):
+                nonlocal last
+                percent = int(100 * fraction)
+                if percent != last:
+                    print(f"{percent:3}%  {label}", flush=True)
+                    last = percent
+
+            if job.get("schema") == EXPERIMENT:
+                experiment = ExperimentRun(project, job, args.output)
+                experiment.prepare()
+                result = experiment.execute(lambda s: report(s["label"], s["progress"]))
+                print(experiment.folder)
+                if result["status"] != "complete":
+                    raise ValueError(
+                        f"Some sections failed. See {experiment.folder / 'run.json'}"
+                    )
+            else:
+                print(project.execute(job, args.output, report))
+    finally:
+        project.close()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass
+    except Exception as error:  # noqa: BLE001 - CLI error boundary
+        sys.exit(f"ImageAlignToolkit: {error}")

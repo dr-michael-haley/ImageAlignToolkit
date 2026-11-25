@@ -1,0 +1,572 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>ImageAlignToolkit</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="experiment.css" />
+    <script defer src="vendor/openseadragon.min.js"></script>
+    <script defer src="display-pixels.js"></script>
+    <script defer src="channel-display.js"></script>
+    <script defer src="experiment.js"></script>
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <header class="mast">
+      <div class="brand">
+        <span class="mark" aria-hidden="true"></span>
+        <h1>ImageAlignToolkit</h1>
+      </div>
+      <span class="workspace-name" id="workspaceName">Slide workspace</span>
+      <nav aria-label="Workspace files">
+        <span id="sessionMode">Local editor</span>
+        <button id="loadJob">Open experiment</button>
+        <button id="saveJob" disabled>Save experiment</button>
+      </nav>
+      <input type="file" accept=".json" id="workspaceFile" hidden /><input
+        type="file"
+        accept=".json"
+        id="jobFile"
+        hidden
+      />
+    </header>
+    <nav class="workflow-tabs" role="tablist" aria-label="Alignment experiment">
+      <button
+        role="tab"
+        id="tab-slides"
+        aria-controls="step-slides"
+        aria-selected="true"
+      >
+        <span>1</span> Slides
+      </button>
+      <button
+        role="tab"
+        id="tab-editor"
+        aria-controls="step-editor"
+        aria-selected="false"
+        tabindex="-1"
+      >
+        <span>2</span> Landmark editor
+      </button>
+      <button
+        role="tab"
+        id="tab-queue"
+        aria-controls="step-queue"
+        aria-selected="false"
+        tabindex="-1"
+      >
+        <span>3</span> Job queue
+      </button>
+      <button
+        role="tab"
+        id="tab-output"
+        aria-controls="step-output"
+        aria-selected="false"
+        tabindex="-1"
+      >
+        <span>4</span> Registration &amp; output
+      </button>
+    </nav>
+    <main class="workflow">
+      <section
+        id="step-slides"
+        class="workflow-page"
+        role="tabpanel"
+        aria-labelledby="tab-slides"
+      >
+        <div class="page-heading">
+          <div>
+            <h2>Slide library</h2>
+            <p id="libraryCount" class="muted"></p>
+          </div>
+          <div class="actions">
+            <button id="openWorkspace">Open overview JSON</button
+            ><button id="addSlides" class="primary">Add slides</button>
+          </div>
+        </div>
+        <div id="libraryList" class="slide-library"></div>
+        <div class="step-actions">
+          <button id="libraryNew" class="primary">Set up a section job</button
+          ><button data-step="editor">Open landmark editor</button>
+        </div>
+      </section>
+      <div
+        id="step-editor"
+        class="editor-layout"
+        role="tabpanel"
+        aria-labelledby="tab-editor"
+        hidden
+      >
+        <div class="workbench">
+          <div class="bench-heading">
+            <h2>Landmark editor</h2>
+            <button data-step="queue">Review job queue</button>
+          </div>
+          <div class="region-bar">
+            <label for="regionList">Region job</label
+            ><select id="regionList"></select>
+            <button id="addRegion">New region</button
+            ><button id="manageMoving">Set moving slides</button
+            ><button id="renameRegion">Rename</button
+            ><button id="removeRegion">Remove</button>
+          </div>
+          <div id="panes"></div>
+          <div class="instruction">
+            <span class="crosshair" aria-hidden="true"></span
+            ><strong id="instruction"
+              >Open a workspace to start placing landmarks.</strong
+            ><span>Drag to pan · Scroll to zoom</span>
+          </div>
+        </div>
+        <aside>
+          <section class="pair-section">
+            <div class="section-title">
+              <h2>Landmark pairs</h2>
+              <span id="pairCount" class="count">0</span>
+            </div>
+            <p class="muted">
+              Reference points are shared across moving slides.
+            </p>
+            <div class="point-table">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Point</th>
+                    <th>Reference</th>
+                    <th>Moving</th>
+                  </tr>
+                </thead>
+                <tbody id="rows"></tbody>
+              </table>
+              <p id="emptyPoints">
+                Click a feature on the reference slide, then its match on the
+                moving slide.
+              </p>
+            </div>
+            <div class="actions">
+              <button id="newPoint" disabled>New point</button
+              ><button id="removeMatch" disabled>Unpair</button
+              ><button id="deletePoint" disabled>Delete point</button>
+            </div>
+          </section>
+          <section>
+            <h2>Registration preview</h2>
+            <label for="editorMethod">Registration method</label>
+            <select id="editorMethod" disabled></select>
+            <label for="editorTransform">Landmark transformation</label>
+            <select id="editorTransform" disabled>
+              <option value="bspline">Cubic B-spline</option>
+              <option value="tps">Thin-plate spline</option>
+              <option value="affine">Affine</option>
+              <option value="similarity">Similarity</option>
+              <option value="rigid">Rigid</option>
+              <option value="translation">Translation</option>
+            </select>
+            <div class="model-meter">
+              <progress id="readiness" value="0" max="6"></progress
+              ><span id="needed">6 pairs needed</span>
+            </div>
+            <button id="preview" class="wide" disabled>
+              Preview alignment
+            </button>
+          </section>
+        </aside>
+      </div>
+      <section
+        id="step-queue"
+        class="workflow-page"
+        role="tabpanel"
+        aria-labelledby="tab-queue"
+        hidden
+      >
+        <div class="page-heading">
+          <div>
+            <h2>Job queue</h2>
+            <p class="muted" id="queueSummary"></p>
+          </div>
+          <button id="queueNew" class="primary">New section job</button>
+        </div>
+        <div id="queueList"></div>
+        <div class="step-actions">
+          <button data-step="output" class="primary">
+            Review registration &amp; output
+          </button>
+        </div>
+      </section>
+      <section
+        id="step-output"
+        class="workflow-page"
+        role="tabpanel"
+        aria-labelledby="tab-output"
+        hidden
+      >
+        <div class="page-heading">
+          <div>
+            <h2>Registration &amp; output</h2>
+            <p class="muted" id="outputSummary"></p>
+          </div>
+          <button data-step="queue">Edit queue</button>
+        </div>
+        <div class="output-grid">
+          <div class="settings-section">
+            <h3>Section settings</h3>
+            <label>Section job<select id="settingsRegion"></select></label>
+            <label>Moving slide<select id="settingsMoving"></select></label>
+            <label
+              >Registration method<select id="registrationMethod">
+                <option value="landmarks">Manual landmarks</option>
+              </select></label
+            >
+            <label
+              >Landmark transformation<select id="transform"></select
+            ></label>
+            <div id="matchChannels" hidden>
+              <label
+                >Reference matching channel<select
+                  id="referenceMatchChannel"
+                ></select
+              ></label>
+              <label
+                >Moving matching channel<select id="movingMatchChannel"></select
+              ></label>
+              <p class="muted">
+                Choose channels showing the same structure in both crops.
+              </p>
+            </div>
+            <label
+              >Resampling<select id="interpolation">
+                <option value="linear">Linear · intensity images</option>
+                <option value="nearest">Nearest neighbour · labels</option>
+              </select></label
+            >
+            <label
+              >Section output subfolder<input
+                id="sectionFolder"
+                type="text"
+                maxlength="100"
+                autocomplete="off"
+            /></label>
+            <label class="check-option"
+              ><input id="mergeChannels" type="checkbox" /> Also save a merged
+              OME-TIFF for this region</label
+            >
+            <p id="mergeNote" class="muted" hidden></p>
+          </div>
+          <div class="settings-section export-section">
+            <h3>Experiment output</h3>
+            <label
+              >Experiment name<input
+                id="experimentName"
+                type="text"
+                maxlength="120"
+            /></label>
+            <label for="outputDirectory">Workstation output folder</label>
+            <div class="directory-field">
+              <input
+                id="outputDirectory"
+                type="text"
+                placeholder="Workstation default"
+                autocomplete="off"
+              /><button id="browseOutput">Browse…</button>
+            </div>
+            <p class="muted">
+              Each run creates a new experiment folder. Included sections run in
+              queue order.
+            </p>
+            <dl>
+              <div>
+                <dt>Format</dt>
+                <dd>Pyramidal OME-TIFF</dd>
+              </div>
+              <div>
+                <dt>Grid</dt>
+                <dd>Reference box</dd>
+              </div>
+              <div>
+                <dt>Aligned crops</dt>
+                <dd id="targetCount">0</dd>
+              </div>
+              <div>
+                <dt>Uncompressed base pixels</dt>
+                <dd id="baseSize">—</dd>
+              </div>
+            </dl>
+            <div id="incomplete" aria-live="polite"></div>
+            <button class="primary wide" id="run" disabled>
+              Run queued sections
+            </button>
+            <div class="job-progress" aria-live="polite">
+              <progress hidden id="jobProgress" max="1"></progress
+              ><span id="jobStatus"></span>
+            </div>
+          </div>
+        </div>
+        <section class="run-report" id="runReport" hidden>
+          <div class="page-heading">
+            <h3>Submitted run</h3>
+            <button id="openSubmitted">Open submitted queue</button>
+          </div>
+          <div id="runRows"></div>
+        </section>
+      </section>
+    </main>
+    <footer>
+      <span class="status-dot"></span
+      ><span id="status" role="status">Ready</span>
+    </footer>
+    <dialog id="sectionDialog">
+      <form id="sectionForm">
+        <h2 id="sectionTitle">New section job</h2>
+        <label
+          >Section name<input
+            id="sectionName"
+            type="text"
+            required
+            maxlength="120"
+        /></label>
+        <label>Reference slide<select id="sectionReference"></select></label>
+        <fieldset>
+          <legend>Moving slides</legend>
+          <div id="sectionTargets"></div>
+        </fieldset>
+        <p class="muted">
+          Each moving slide has its own crop and landmark matches for this
+          reference section.
+        </p>
+        <p id="sectionError" role="alert"></p>
+        <div class="actions">
+          <button id="cancelSection" type="button">Cancel</button
+          ><button class="primary" id="commitSection">
+            Open in landmark editor
+          </button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="importDialog">
+      <div class="section-title">
+        <h2>Add slides</h2>
+        <button id="closeImport">Close</button>
+      </div>
+      <p class="muted">
+        Choose MRXS, VSI or TIFF files on the workstation. Keep MRXS and VSI
+        marker files beside their original companion folders.
+      </p>
+      <div id="importChoices">
+        <div class="actions">
+          <button id="chooseFiles" class="primary">Choose slide files…</button
+          ><button id="chooseFolder">Choose folder…</button>
+        </div>
+        <details>
+          <summary>Enter workstation paths</summary>
+          <label for="sourcePaths">One file or folder per line</label
+          ><textarea id="sourcePaths" rows="3"></textarea
+          ><button id="addPaths">Add these paths</button>
+        </details>
+      </div>
+      <p id="importStatus" role="status"></p>
+    </dialog>
+    <dialog id="comparison">
+      <div class="section-title">
+        <h2>Alignment preview</h2>
+        <button id="closePreview">Close</button>
+      </div>
+      <div class="overlay">
+        <img id="underlay" alt="Reference overview" /><img
+          id="overlay"
+          alt="Aligned moving overview"
+        />
+      </div>
+      <label for="opacity"
+        >Moving slide opacity <output id="opacityText">50%</output></label
+      ><input id="opacity" type="range" min="0" max="100" value="50" />
+      <p id="residual"></p>
+    </dialog>
+    <dialog id="boundsDialog">
+      <form id="boundsForm">
+        <h2 id="boundsTitle">Box bounds</h2>
+        <p class="muted">
+          Level-zero pixels, measured from the top left of this slide.
+        </p>
+        <div class="bounds-grid">
+          <label
+            >X <input name="x" type="number" min="0" step="1" required
+          /></label>
+          <label
+            >Y <input name="y" type="number" min="0" step="1" required
+          /></label>
+          <label
+            >Width <input name="w" type="number" min="1" step="1" required
+          /></label>
+          <label
+            >Height <input name="h" type="number" min="1" step="1" required
+          /></label>
+        </div>
+        <p id="boxError" role="alert"></p>
+        <div class="actions">
+          <button type="button" id="wholeBox">Use whole slide</button
+          ><button type="button" id="cancelBox">Cancel</button
+          ><button class="primary">Apply box</button>
+        </div>
+        <button type="button" id="excludeMoving" hidden>
+          Remove moving slide from this region
+        </button>
+      </form>
+    </dialog>
+    <template id="pane">
+      <section class="pane">
+        <div class="pane-head">
+          <h3></h3>
+          <select class="slide-select"></select>
+          <div class="box-controls">
+            <button class="draw-box" disabled>Draw box</button
+            ><button class="edit-box" disabled>Enter bounds</button
+            ><button class="fit-box" disabled>Fit box</button>
+          </div>
+          <span class="box-summary">No box selected</span>
+        </div>
+        <div class="stage">
+          <div class="viewer"></div>
+          <div class="box-drawing" hidden></div>
+          <div class="welcome">
+            <span class="glass-slide" aria-hidden="true"></span>
+            <h4></h4>
+            <p></p>
+            <button class="primary open" hidden>Open workspace</button>
+          </div>
+          <div class="zoom" hidden>
+            <button data-zoom="0.67" aria-label="Zoom out">−</button
+            ><button data-zoom="fit">Fit</button
+            ><button data-zoom="1.5" aria-label="Zoom in">+</button>
+            <button data-zoom="native" title="One slide pixel per screen pixel">
+              1:1
+            </button>
+            <button data-mag="4">4×</button><button data-mag="10">10×</button
+            ><button data-mag="20">20×</button
+            ><button data-mag="60">60×</button>
+            <button
+              data-zoom="rotate"
+              aria-label="Rotate slide 90 degrees"
+              title="Rotate 90°"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                aria-hidden="true"
+              >
+                <path d="M20 10a8 8 0 1 0-1.4 7.1M20 4v6h-6" />
+              </svg>
+            </button>
+            <button
+              data-zoom="expand"
+              aria-label="Full screen"
+              title="Full screen"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                aria-hidden="true"
+              >
+                <path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6" />
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div class="pane-foot">
+          <span class="size">No slide selected</span
+          ><span class="view-mode"></span>
+        </div>
+        <details class="display-settings" hidden>
+          <summary>Image &amp; channels</summary>
+          <div class="display-grid">
+            <div class="channel-settings">
+              <label class="rgb-option"
+                ><input type="checkbox" class="rgb-individual" /> Adjust RGB
+                channels separately</label
+              >
+              <div class="channel-options">
+                <label
+                  >Display mode<select class="channel">
+                    <option value="composite">Overlay channels</option>
+                    <option value="colour">Single channel · colour</option>
+                    <option value="grayscale">
+                      Single channel · grayscale
+                    </option>
+                  </select></label
+                >
+                <div
+                  class="channel-rows"
+                  role="group"
+                  aria-label="Channels"
+                ></div>
+                <div class="palette" hidden>
+                  <strong class="palette-name"></strong>
+                  <div class="swatches"></div>
+                  <label
+                    >Custom colour <input type="color" class="custom-colour"
+                  /></label>
+                </div>
+                <button class="reset-colours">Reset colours</button>
+              </div>
+              <label class="retain-option"
+                ><input type="checkbox" class="retain" checked /> Retain
+                settings across slides</label
+              >
+            </div>
+            <div class="contrast">
+              <div class="hist-head">
+                <strong>Intensity histogram</strong
+                ><span class="hist-name"></span>
+              </div>
+              <canvas
+                class="histogram"
+                width="256"
+                height="70"
+                role="img"
+              ></canvas>
+              <div class="hist-axis">
+                <span class="hist-min"></span><button class="hist-fit"></button
+                ><span class="hist-max"></span>
+              </div>
+              <div class="limits">
+                <label
+                  >Black point<input
+                    type="number"
+                    class="black-value"
+                    step="any" /></label
+                ><input
+                  type="range"
+                  class="black-range"
+                  aria-label="Black point"
+                />
+                <label
+                  >White point<input
+                    type="number"
+                    class="white-value"
+                    step="any" /></label
+                ><input
+                  type="range"
+                  class="white-range"
+                  aria-label="White point"
+                />
+              </div>
+              <div class="contrast-actions">
+                <button class="auto">Auto</button
+                ><button class="auto-visible">Auto visible</button
+                ><button class="undo">Undo auto</button
+                ><button class="reset-window">Reset</button>
+              </div>
+              <p class="sample-note"></p>
+            </div>
+          </div>
+        </details>
+      </section>
+    </template>
+  </body>
+</html>

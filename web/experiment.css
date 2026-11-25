@@ -1,0 +1,339 @@
+.workflow {
+  flex: 1;
+  min-width: 0;
+}
+.workflow-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 0 22px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  overflow-x: auto;
+}
+.workflow-tabs button {
+  border: 0;
+  border-radius: 0;
+  border-bottom: 3px solid transparent;
+  color: var(--muted);
+  background: transparent;
+  white-space: nowrap;
+  padding: 12px 16px 10px;
+}
+.workflow-tabs button[aria-selected="true"] {
+  border-bottom-color: var(--mint);
+  color: var(--mint);
+  background: #1d2d2f;
+}
+.workflow-tabs button span {
+  font-variant-numeric: tabular-nums;
+  margin-right: 5px;
+}
+.workflow-page {
+  max-width: 1296px;
+  margin: auto;
+  padding: 26px clamp(14px, 3vw, 40px) 32px;
+}
+.page-heading,
+.job-heading,
+.step-actions,
+.directory-field,
+.run-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.page-heading,
+.job-heading {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.page-heading {
+  margin-bottom: 22px;
+}
+.page-heading h2 {
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.5px;
+}
+.page-heading p {
+  margin-top: 4px;
+}
+.step-actions {
+  flex-wrap: wrap;
+  margin-top: 20px;
+}
+.slide-library {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(255px, 100%), 1fr));
+  gap: 12px;
+}
+.library-slide,
+.queue-job,
+.settings-section,
+.run-report {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.library-slide {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 12px;
+  gap: 7px;
+}
+.library-slide .thumb {
+  width: 100%;
+  height: 118px;
+  margin-bottom: 4px;
+}
+.library-slide button {
+  margin-top: auto;
+}
+.library-slide strong,
+.job-heading h3,
+.crop-text strong,
+.run-row,
+.settings-section {
+  overflow-wrap: anywhere;
+}
+.thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  background: #0b1214;
+  border: 1px solid var(--line);
+  overflow: hidden;
+  border-radius: 3px;
+  width: 96px;
+  height: 66px;
+}
+.thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.thumb span {
+  text-align: center;
+  font-size: 11px;
+  color: var(--muted);
+}
+.queue-job {
+  margin-bottom: 12px;
+  overflow: hidden;
+}
+.job-heading {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.job-heading h3,
+.settings-section h3,
+.run-report h3 {
+  font-size: 16px;
+}
+.job-heading .actions {
+  flex-wrap: wrap;
+}
+.job-heading label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+.job-heading input,
+.target-option input {
+  accent-color: var(--mint);
+}
+.job-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.55fr);
+}
+.reference-crop,
+.moving-crops {
+  padding: 12px 16px;
+  min-width: 0;
+}
+.moving-crops {
+  border-left: 1px solid var(--line);
+}
+.crop-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.crop-row + .crop-row {
+  border-top: 1px solid var(--line);
+  margin-top: 9px;
+  padding-top: 9px;
+}
+.crop-row button {
+  margin-left: auto;
+}
+.crop-text {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.crop-text small,
+.job-state,
+.run-row span,
+#sessionMode {
+  font-size: 12px;
+  color: var(--muted);
+}
+.job-state.ready {
+  color: var(--mint);
+}
+.job-state.pending {
+  color: var(--amber);
+}
+.queue-empty {
+  padding: 18px 0;
+  border-block: 1px solid var(--line);
+  color: var(--muted);
+}
+.output-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: 16px;
+  align-items: start;
+}
+.settings-section,
+.run-report {
+  padding: 16px 20px;
+}
+.settings-section h3,
+#sectionDialog h2 {
+  margin-bottom: 14px;
+}
+.settings-section label,
+#sectionDialog label:not(.target-option) {
+  display: block;
+  margin: 10px 0 5px;
+}
+.settings-section :is(select, input[type="text"]),
+#sectionDialog :is(select, input[type="text"]) {
+  width: 100%;
+  display: block;
+  margin-top: 5px;
+  min-height: 34px;
+  padding: 5px 8px;
+  font: inherit;
+  font-size: 13px;
+  background: var(--ink);
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.settings-section .check-option {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 14px 0;
+}
+.directory-field {
+  gap: 5px;
+  align-items: stretch;
+  margin-bottom: 7px;
+}
+.directory-field input[type="text"] {
+  min-width: 0;
+  margin: 0;
+}
+.directory-field button {
+  flex: none;
+  white-space: nowrap;
+}
+.settings-section .job-progress {
+  overflow-wrap: anywhere;
+}
+.run-report {
+  margin-top: 16px;
+}
+.run-row {
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+  padding: 8px 0;
+}
+.run-report h3 {
+  margin-bottom: 10px;
+}
+.run-row span {
+  overflow-wrap: anywhere;
+}
+#sectionDialog {
+  width: min(510px, 95vw);
+}
+#sectionDialog fieldset {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  margin: 14px 0 8px;
+  padding: 7px 10px;
+  min-width: 0;
+}
+#sectionTargets {
+  max-height: 240px;
+  overflow: auto;
+}
+.target-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 4px 0;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.target-option input {
+  flex: none;
+  width: auto;
+  margin: 2px 0;
+}
+#sectionForm .actions {
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+#sectionError {
+  color: var(--amber);
+}
+@media (max-width: 760px) {
+  .workflow-tabs {
+    padding: 0 8px;
+    gap: 0;
+    flex-wrap: wrap;
+  }
+  .workflow-tabs button {
+    padding: 8px;
+    font-size: 12px;
+  }
+  .output-grid,
+  .job-body {
+    grid-template-columns: 1fr;
+  }
+  .moving-crops {
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+  .workflow-page {
+    padding-top: 18px;
+  }
+  .job-heading .actions {
+    gap: 4px;
+  }
+  .crop-row {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .crop-text {
+    flex: 1;
+    min-width: 110px;
+  }
+  .mast nav {
+    flex-wrap: wrap;
+  }
+}
