@@ -1,33 +1,39 @@
 @echo off
 setlocal
 pushd "%~dp0"
+if errorlevel 1 exit /b 1
+
+set "runner=.venv-valis\Scripts\python.exe"
+if exist "%runner%" goto setup
+set "runner=py -3.11"
+%runner% -c "import sys; sys.exit(sys.maxsize <= 2**32)" >nul 2>&1
+if not errorlevel 1 goto setup
+set "runner=.venv\Scripts\python.exe"
+if exist "%runner%" goto setup
 where uv >nul 2>&1
-if errorlevel 1 goto pip
-if not exist ".venv-valis\Scripts\python.exe" (
-    uv venv --python 3.11 .venv-valis
-    if errorlevel 1 goto failed
+if not errorlevel 1 (
+    set "runner=uv run --no-project --python 3.11"
+    goto setup
 )
-uv pip install --python ".venv-valis\Scripts\python.exe" -r requirements-valis.txt
-if errorlevel 1 goto failed
-goto check
-
-:pip
-if not exist ".venv-valis\Scripts\python.exe" (
-    py -3.11 -m venv .venv-valis
-    if errorlevel 1 goto failed
+for %%P in (py python) do (
+    %%P -c "import sys; sys.exit(sys.version_info < (3, 10))" >nul 2>&1
+    if not errorlevel 1 (
+        set "runner=%%P"
+        goto setup
+    )
 )
-".venv-valis\Scripts\python.exe" -m pip install -r requirements-valis.txt
-if errorlevel 1 goto failed
+echo Could not find a working Python or uv. Install 64-bit Python 3.12 or uv, then reopen this installer.
+goto failed
 
-:check
-".venv-valis\Scripts\python.exe" valis_worker.py --check
+:setup
+%runner% workstation_update.py --setup-valis
 if errorlevel 1 goto failed
 echo VALIS is ready. Reopen the workstation page to see the new methods.
 popd
 exit /b 0
 
 :failed
-echo VALIS setup did not complete. See the optional worker instructions in README.md.
+echo VALIS setup did not complete. See the error above and the optional worker instructions in README.md.
 pause
 popd
 exit /b 1

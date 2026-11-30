@@ -140,5 +140,55 @@ class UpdateTests(unittest.TestCase):
             update.assert_not_called()
 
 
+class ValisSetupTests(unittest.TestCase):
+    def test_bootstrap_from_workstation_python_then_reuse_worker(self):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(updater, "ROOT", Path(directory)),
+            patch.object(updater.shutil, "which", return_value=None),
+            patch.object(updater.sys, "version_info", (3, 12)),
+            patch.object(updater.subprocess, "run") as run,
+            patch.object(updater, "sync_environment") as sync,
+        ):
+            run.return_value.returncode = 0
+            worker = Path(directory) / ".venv-valis" / updater.VENV_PYTHON
+            check = [str(worker), str(Path(directory) / "valis_worker.py"), "--check"]
+            updater.setup_valis()
+            commands = [call.args[0] for call in run.call_args_list]
+            temp = Path(commands[0][-1])
+            self.assertEqual(commands[0], [sys.executable, "-m", "venv", str(temp)])
+            self.assertEqual(
+                commands[1],
+                [str(temp / updater.VENV_PYTHON), "-m", "pip", "install", "uv"],
+            )
+            uv = sync.call_args.kwargs["uv"]
+            self.assertTrue(Path(uv).is_relative_to(temp))
+            self.assertEqual(
+                commands[2],
+                [
+                    uv,
+                    "run",
+                    "--no-project",
+                    "--python",
+                    "3.11",
+                    "python",
+                    "-m",
+                    "venv",
+                    str(worker.parent.parent),
+                ],
+            )
+            self.assertEqual(commands[-1], check)
+            self.assertFalse(temp.exists())
+
+            worker.parent.mkdir(parents=True)
+            worker.touch()
+            run.reset_mock()
+            sync.reset_mock()
+            updater.setup_valis()
+            self.assertEqual(len(run.call_args_list), 2)
+            sync.assert_called_once_with(worker, "requirements-valis.txt", uv=None)
+            run.assert_called_with(check, check=True)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -167,7 +167,9 @@ For one output, let **B** be reference-box width × height × channels × bytes 
 
 ### Optional VALIS registration
 
-On Windows, run **Setup-VALIS.cmd** in the ImageAlignToolkit folder once, then start the updated workstation as usual. The installer uses uv, or Python 3.11 and pip, to create a separate `.venv-valis`. It installs the VALIS 1.2.0 package and the binary libvips wheel, then tests the matcher on an image with a known displacement. The first import downloads upstream model weights, including DISK and LightGlue, even when using the CPU SIFT matcher. Run setup under the workstation account, or set `TORCH_HOME` to a cache accessible to the accounts that run jobs. The matching path uses the existing scanner readers and requires neither Conda nor a running JVM.
+On Windows, run **Setup-VALIS.cmd** in the ImageAlignToolkit folder once. The worker uses a separate 64-bit Python 3.11 environment in `.venv-valis`. Setup reuses that environment or creates it with an installed Python 3.11 or uv. If the workstation has only Python 3.12, setup uses it to install a temporary copy of uv, which downloads Python 3.11 for the current user and installs the worker packages. Allow internet access on the first installation.
+
+Setup installs VALIS 1.2.0 and the binary libvips wheel, then tests the matcher on an image with a known displacement. Once it reports **VALIS is ready**, reopen the workstation page. The first import downloads upstream model weights, including DISK and LightGlue, even when using the CPU SIFT matcher. Run setup under the workstation account, or set `TORCH_HOME` to a cache accessible to the accounts that run jobs. The matching path uses the existing scanner readers and requires neither Conda nor a running JVM.
 
 For a shell installation, run the commands below from ImageAlignToolkit. On Windows, substitute `.venv-valis/Scripts/python.exe` for `.venv-valis/bin/python`. A facility with an existing compatible environment can set `IMAGE_ALIGN_TOOLKIT_VALIS_PYTHON` to its absolute Python executable before launching the workstation or CLI.
 

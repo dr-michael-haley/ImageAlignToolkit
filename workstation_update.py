@@ -7,6 +7,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import webbrowser
 from pathlib import Path
 from urllib.error import URLError
@@ -112,7 +113,7 @@ def update_source():
     )
 
 
-def sync_environment(python, requirements):
+def sync_environment(python, requirements, *, uv=None):
     manifest = ROOT / requirements
     fingerprint = hashlib.sha256(manifest.read_bytes()).hexdigest()
     stamp = python.parent.parent / ".imagealign-requirements.sha256"
@@ -120,7 +121,7 @@ def sync_environment(python, requirements):
         return
     print(f"Checking {requirements} for {python.parent.parent.name}...", flush=True)
     stamp.unlink(missing_ok=True)
-    uv = shutil.which("uv")
+    uv = uv or shutil.which("uv")
     if (
         not uv
         and subprocess.run(
@@ -135,6 +136,47 @@ def sync_environment(python, requirements):
     )
     subprocess.run([*installer, "-r", str(manifest)], cwd=ROOT, check=True)
     stamp.write_text(fingerprint + "\n")
+
+
+def setup_valis():
+    folder = ROOT / ".venv-valis"
+    worker = folder / VENV_PYTHON
+    uv = shutil.which("uv")
+    with tempfile.TemporaryDirectory(prefix="imagealign-valis-") as temp:
+        if not worker.is_file():
+            native_worker = sys.version_info[:2] == (3, 11) and sys.maxsize > 2**32
+            if not uv and not native_worker:
+                print(
+                    "Preparing a temporary copy of uv to obtain Python 3.11 for VALIS...",
+                    flush=True,
+                )
+                subprocess.run([sys.executable, "-m", "venv", temp], check=True)
+                bootstrap = Path(temp) / VENV_PYTHON
+                subprocess.run(
+                    [str(bootstrap), "-m", "pip", "install", "uv"], check=True
+                )
+                uv = str(bootstrap.with_name("uv.exe" if os.name == "nt" else "uv"))
+            interpreter = (
+                [sys.executable]
+                if native_worker
+                else [uv, "run", "--no-project", "--python", "3.11", "python"]
+            )
+            subprocess.run([*interpreter, "-m", "venv", str(folder)], check=True)
+        if subprocess.run(
+            [
+                str(worker),
+                "-c",
+                "import sys; sys.exit(sys.version_info[:2] != (3, 11) or sys.maxsize <= 2**32)",
+            ],
+            check=False,
+        ).returncode:
+            raise RuntimeError(
+                "The existing .venv-valis needs a working 64-bit Python 3.11. "
+                "Close VALIS jobs, rename that folder as a backup and run setup again."
+            )
+        sync_environment(worker, "requirements-valis.txt", uv=uv)
+    print("Checking VALIS against a known image displacement...", flush=True)
+    subprocess.run([str(worker), str(ROOT / "valis_worker.py"), "--check"], check=True)
 
 
 def update():
@@ -156,9 +198,12 @@ def update():
 
 
 def main():
+    if sys.argv[1:] == ["--setup-valis"]:
+        setup_valis()
+        return 0
     update_only = sys.argv[1:] == ["--update-only"]
     if sys.argv[1:] and not update_only:
-        raise SystemExit("Usage: workstation_update.py [--update-only]")
+        raise SystemExit("Usage: workstation_update.py [--update-only | --setup-valis]")
     if update_only:
         update()
         return 0
