@@ -20,9 +20,10 @@ from PIL import Image
 from scipy.ndimage import map_coordinates
 
 from automatic import worker_python
+from cycles import import_cycles
 from display import render_layers
 from experiment import EXPERIMENT, ExperimentRun
-from project import Project, crop_descriptor
+from project import Project, crop_descriptor, discover_inputs
 from readers import CroppedSlide, contrast_window, display_image, fit_size, image_url
 
 
@@ -62,14 +63,34 @@ def render_display(desc, value, read_plane):
 
 
 def aligned_overview(project, payload):
-    reference, plans = project.validate(payload["job"])
-    if len(plans) != 1:
+    job = payload["job"]
+    if len(job["targets"]) != 1 and job.get("sequenceMode") != "previous":
         raise ValueError("Preview one moving slide at a time")
-    target, moving, mapping, stats = plans[0]
+    pair_fits = []
 
-    def region_overview(slide, selected):
+    def collect_fit(slide_id, stats):
+        fields = (
+            "method",
+            "model",
+            "featureInliers",
+            "inliers",
+            "featureRmsOverviewPixels",
+            "rmsMovingPixels",
+            "needsReview",
+            "reviewReason",
+        )
+        pair_fits.append(
+            dict(slideId=slide_id, **{k: stats[k] for k in fields if k in stats})
+        )
+
+    reference, plans = project.validate(
+        job, preview_stage=payload.get("stage", "final"), on_pair_fit=collect_fit
+    )
+    target, moving, mapping, stats = plans[-1]
+
+    def region_overview(slide, selected, level):
         with project.locks[slide["id"]]:
-            crop = CroppedSlide(project.reader(slide["id"]), slide["box"])
+            crop = CroppedSlide(project.reader(slide["id"]), slide["box"], level)
             if isinstance(selected, str) and selected.startswith("v1:"):
                 return render_layers(slide, selected, crop.overview)
 
@@ -79,9 +100,17 @@ def aligned_overview(project, payload):
 
             return render_display(slide, selected, read)
 
-    underlay = image_url(region_overview(reference, payload.get("referenceChannel", 0)))
-    raw = np.asarray(region_overview(moving, payload["channel"]))
     w, h = fit_size(reference["width"], reference["height"], 1000)
+    underlay = image_url(
+        region_overview(
+            reference,
+            payload.get("referenceChannel", 0),
+            plans[0][0].get("referenceLevel"),
+        ).resize((w, h), Image.Resampling.BILINEAR)
+    )
+    raw = np.asarray(
+        region_overview(moving, payload["channel"], target.get("movingLevel"))
+    )
     yy, xx = np.mgrid[:h, :w]
     grid = np.column_stack(
         [
@@ -120,6 +149,7 @@ def aligned_overview(project, payload):
     image.save(data, "PNG")
     return dict(
         referenceUrl=underlay,
+        pairFits=pair_fits,
         url="data:image/png;base64," + base64.b64encode(data.getvalue()).decode(),
         **stats,
     )
@@ -167,8 +197,16 @@ def serve(project, output, port, launch=False, *, state=None, submitted=None):
                             },
                             regionJobs=True,
                             slideImport=True,
+                            importReview=True,
+                            scopedImport=True,
+                            linkedImages=True,
                             displayControls=True,
                             experimentQueue=True,
+                            resolutionSelection=True,
+                            cyclicRegistration=True,
+                            roundLandmarks=True,
+                            stagedPreviews=True,
+                            curationLabels=True,
                             valisWorker=worker_python().is_file(),
                             token=token,
                             output=str(output.resolve()),
@@ -230,8 +268,11 @@ def serve(project, output, port, launch=False, *, state=None, submitted=None):
                 with project.locks[key]:
 
                     def raw(c):
-                        return project.reader(key).read(
-                            (x, y, w, h), (math.ceil(w / ds), math.ceil(h / ds)), c
+                        return project.reader(key).read_detail(
+                            (x, y, w, h),
+                            (math.ceil(w / ds), math.ceil(h / ds)),
+                            c,
+                            int(query["detail"]) if "detail" in query else None,
                         )
 
                     spec = query.get("c", "0")
@@ -262,16 +303,35 @@ def serve(project, output, port, launch=False, *, state=None, submitted=None):
                 if not 0 < length <= 8 * 1024**2:
                     raise ValueError("Job must be smaller than 8 MiB")
                 data = json.loads(self.rfile.read(length))
-                if self.path == "/api/output-folder":
+                if self.path == "/api/cycles":
+                    root = Path(data["directory"]).expanduser()
+                    if not root.is_absolute():
+                        raise ValueError("Enter an absolute workstation folder path")
+                    sections = import_cycles(
+                        project, root, data["channel"], data.get("order", [])
+                    )
+                    ids = [key for section in sections for key in section["rounds"]]
+                    return self.reply(
+                        {
+                            "sections": sections,
+                            "slides": [project.slides[k] for k in ids],
+                            "locations": {k: str(project.paths[k]) for k in ids},
+                        }
+                    )
+                if self.path in ("/api/output-folder", "/api/cycle-folder"):
                     if not picker_lock.acquire(blocking=False):
                         raise ValueError("A workstation file picker is already open")
                     try:
-                        start = Path(data.get("directory") or output).expanduser()
+                        cycle_folder = self.path == "/api/cycle-folder"
+                        start = Path(
+                            data.get("directory")
+                            or (project.root if cycle_folder else output)
+                        ).expanduser()
                         picker = subprocess.run(
                             [
                                 sys.executable,
                                 str(Path(__file__).with_name("pick_inputs.py")),
-                                "output",
+                                "folder" if cycle_folder else "output",
                                 str(start if start.is_dir() else project.root),
                             ],
                             check=False,
@@ -286,8 +346,11 @@ def serve(project, output, port, launch=False, *, state=None, submitted=None):
                         return self.reply({"directory": paths[0] if paths else None})
                     finally:
                         picker_lock.release()
-                if self.path == "/api/add-slides":
+                if self.path in ("/api/add-slides", "/api/discover-slides"):
                     mode = data.get("mode")
+                    scope = data.get("scope")
+                    if scope not in (None, "scanner", "tree"):
+                        raise ValueError("Unknown image discovery scope")
                     if mode in ("files", "folder"):
                         if not picker_lock.acquire(blocking=False):
                             return self.reply(
@@ -299,7 +362,7 @@ def serve(project, output, port, launch=False, *, state=None, submitted=None):
                                 [
                                     sys.executable,
                                     str(Path(__file__).with_name("pick_inputs.py")),
-                                    mode,
+                                    scope if mode == "folder" and scope else mode,
                                     str(project.root),
                                 ],
                                 capture_output=True,
@@ -313,6 +376,16 @@ def serve(project, output, port, launch=False, *, state=None, submitted=None):
                                 "Could not open the workstation picker. Enter the file or folder paths instead."
                             )
                         paths = json.loads(result.stdout)
+                        if not paths:
+                            return self.reply(
+                                {
+                                    "cancelled": True,
+                                    "files": [],
+                                    "slides": [],
+                                    "locations": {},
+                                    "warnings": [],
+                                }
+                            )
                     elif mode == "paths":
                         paths = data.get("paths")
                         if not isinstance(paths, list) or not all(
@@ -326,7 +399,17 @@ def serve(project, output, port, launch=False, *, state=None, submitted=None):
                             )
                     else:
                         raise ValueError("Choose files or a slide folder")
-                    ids, warnings = project.add_inputs(paths)
+                    if self.path == "/api/discover-slides":
+                        candidates, warnings = discover_inputs(paths, scope=scope)
+                        with project.catalog_lock:
+                            files = [
+                                {"path": str(path), "imported": path in project.by_file}
+                                for path in candidates
+                            ]
+                        return self.reply({"files": files, "warnings": warnings})
+                    ids, warnings = project.add_inputs(paths, scope=scope)
+                    for group in data.get("rounds", []):
+                        ids.append(project.resolve_source(group)["id"])
                     if paths and not ids and not warnings:
                         warnings.append(
                             "No slides found. Select the marker files or their parent folder."
@@ -430,9 +513,7 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     web = commands.add_parser("serve", help="Open a workstation registration session")
     web.add_argument("--port", type=int, default=8765)
-    commands.add_parser(
-        "workstation", help="Choose slides and output folders, then open the browser"
-    )
+    commands.add_parser("workstation", help="Open Setup with an empty image library")
     portable = commands.add_parser(
         "prepare", help="Build a portable browser overview workspace"
     )
@@ -442,7 +523,8 @@ def main():
     for cmd in (web, portable, worker):
         cmd.add_argument(
             "--slides",
-            required=True,
+            required=cmd is not web,
+            default=[],
             nargs="+",
             type=Path,
             help="One or more scanner files or dataset folders",
@@ -456,25 +538,11 @@ def main():
         )
     args = parser.parse_args()
     if args.command == "workstation":
-        from tkinter import Tk, filedialog
-
-        window = Tk()
-        window.withdraw()
-        try:
-            source = filedialog.askdirectory(
-                title="Choose the folder containing your slides", parent=window
-            )
-            if not source:
-                return
-            destination = filedialog.askdirectory(
-                title="Choose the output folder for aligned pyramids", parent=window
-            )
-            if not destination:
-                return
-            args.slides, args.output = [Path(source)], Path(destination)
-        finally:
-            window.destroy()
-    first = args.slides[0].expanduser().resolve(strict=True)
+        args.slides = []
+        args.output = Path.home() / "ImageAlignToolkit-results"
+    first = (
+        args.slides[0].expanduser().resolve(strict=True) if args.slides else Path.home()
+    )
     project = Project(first if first.is_dir() else first.parent, args.slides)
     try:
         for warning in project.warnings:

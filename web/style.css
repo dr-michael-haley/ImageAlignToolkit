@@ -18,7 +18,7 @@
 }
 body {
   margin: 0;
-  min-height: 100dvh;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
 }
@@ -77,19 +77,19 @@ dl {
   margin: 0;
 }
 .mast {
-  min-height: 64px;
-  padding: 10px 22px;
+  flex: none;
+  min-height: 46px;
   display: flex;
   align-items: center;
-  gap: 22px;
+  gap: 16px;
+  padding: 0 16px;
   border-bottom: 1px solid var(--line);
   background: #182326;
 }
 .brand,
-.mast nav,
+.file-actions,
 .section-title,
 .actions,
-.bench-heading,
 .instruction,
 .pane-foot,
 footer,
@@ -98,17 +98,17 @@ footer,
   align-items: center;
 }
 .brand {
-  gap: 12px;
+  gap: 8px;
   white-space: nowrap;
 }
 .brand h1 {
-  font-size: 19px;
+  font-size: 16px;
   letter-spacing: -0.5px;
   font-weight: 650;
 }
 .mark {
-  width: 26px;
-  height: 29px;
+  width: 22px;
+  height: 24px;
   position: relative;
   display: block;
   transform: rotate(-9deg);
@@ -117,8 +117,8 @@ footer,
 .mark::after {
   content: "";
   position: absolute;
-  width: 16px;
-  height: 20px;
+  width: 15px;
+  height: 18px;
   border: 2px solid var(--mint);
   border-radius: 3px;
 }
@@ -132,40 +132,40 @@ footer,
   bottom: 0;
   background: #213c38;
 }
-.workspace-name {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  color: var(--muted);
-  font-size: 13px;
-  border-left: 1px solid var(--line);
-  padding-left: 20px;
+.file-actions {
+  flex: none;
+  gap: 4px;
+  margin-inline-start: auto;
 }
-.mast nav {
-  margin-left: auto;
-  gap: 7px;
+.file-actions button {
+  min-height: 30px;
+  padding: 4px 9px;
 }
 .editor-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 292px;
+  grid-template-columns: minmax(255px, min(24vw, 370px)) minmax(0, 1fr);
   flex: 1;
   min-height: 0;
+}
+.editor-rail {
+  min-width: 0;
+  border-right: 1px solid var(--line);
+  background: var(--panel);
+}
+.editor-rail .pair-section {
+  border-top: 1px solid var(--line);
+  padding: 14px;
 }
 .workbench {
   display: flex;
   flex-direction: column;
   min-width: 0;
 }
-.bench-heading {
-  padding: 16px 19px;
-  justify-content: space-between;
-  gap: 16px;
-}
 h2 {
   font-size: 16px;
   font-weight: 600;
   letter-spacing: -0.25px;
 }
-.bench-heading span,
 .count {
   font-size: 12px;
   color: var(--mint);
@@ -351,8 +351,7 @@ aside section {
 aside section:last-child {
   border: 0;
 }
-.section-title,
-.bench-heading {
+.section-title {
   justify-content: space-between;
 }
 .muted {
@@ -463,45 +462,161 @@ dd {
   text-underline-offset: 3px;
   overflow-wrap: anywhere;
 }
-footer {
-  background: #182326;
-  gap: 8px;
+.statusbar {
+  flex: none;
+  position: relative;
+  z-index: 2;
+  gap: 12px;
+  min-height: 29px;
+  padding: 2px 16px;
   border-top: 1px solid var(--line);
-  font-size: 12px;
+  background: #182326;
   color: var(--muted);
-  min-height: 32px;
-  padding: 6px 18px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.session-info {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  max-width: 32%;
 }
 .status-dot {
-  width: 7px;
-  height: 7px;
-  background: var(--mint);
-  border-radius: 50%;
+  width: 6px;
+  height: 6px;
   flex: none;
+  border-radius: 50%;
+  background: var(--mint);
+}
+#sessionMode {
+  white-space: nowrap;
+}
+.workspace-name {
+  min-width: 0;
+  border-inline-start: 1px solid var(--line);
+  padding-inline-start: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 #status {
+  min-width: 0;
+  flex: 1 1 90px;
+  max-height: 3.5em;
+  overflow: auto;
   overflow-wrap: anywhere;
   white-space: pre-line;
 }
 .marker {
   text-align: center;
-  position: relative;
+  position: absolute;
+  transform: translate(-50%, -50%);
   border: 2px solid #102421;
   background: var(--mint);
   color: #10241e;
   border-radius: 50%;
   min-height: 0;
-  width: 21px;
+  width: auto;
+  min-width: 21px;
   height: 21px;
-  padding: 0;
+  padding: 0 3px;
   font-size: 10px;
   line-height: 16px;
   font-weight: 700;
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+}
+.point-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
   pointer-events: none;
+}
+.point-layer.locked .marker {
+  pointer-events: none;
+}
+.point-layer .marker:active {
+  cursor: grabbing;
+}
+.point-layer .marker.selected {
+  z-index: 1;
+}
+.point-tools {
+  position: absolute;
+  z-index: 3;
+  top: 8px;
+  left: 8px;
+  max-width: calc(100% - 16px);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  align-items: center;
+  padding: 3px;
+  border: 1px solid #506561;
+  border-radius: 5px;
+  background: var(--ink);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.point-tools button,
+.zoom [data-zoom="mirror"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+.point-tools button {
+  min-height: 28px;
+  padding: 3px 6px;
+  border-color: transparent;
+  background: transparent;
+  font-size: 12px;
+}
+.point-tools button:hover:enabled {
+  background: #29403c;
+}
+.point-count {
+  padding: 0 7px;
+  font-weight: 650;
+}
+.point-tools .point-lock {
+  border-inline-start: 1px solid var(--line);
+  border-radius: 0;
+}
+.point-tools .point-lock[aria-pressed="true"],
+.zoom button[data-zoom="mirror"][aria-pressed="true"] {
+  background: #4a3924;
+  color: #ffda9e;
+}
+.point-missing {
+  padding: 4px 7px;
+  border-radius: 3px;
+  color: #ffda9e;
+  background: #4a3924;
+  font-weight: 600;
+}
+.point-tools svg {
+  width: 15px;
+  height: 15px;
+}
+#rows tr {
+  cursor: pointer;
+}
+#rows tr:hover {
+  background: #263836;
 }
 .marker.moving {
   background: var(--amber);
   border-radius: 4px;
+}
+.marker:hover:enabled {
+  background: var(--mint);
+  outline: 2px solid white;
+}
+.marker.moving:hover:enabled {
+  background: var(--amber);
 }
 .marker.selected {
   outline: 2px solid white;
@@ -544,31 +659,31 @@ dialog input {
 }
 @media (min-width: 1000px) {
   .editor-layout {
-    min-height: calc(100dvh - 96px);
+    min-height: 100%;
   }
 }
 @media (max-width: 1020px) {
   .editor-layout {
-    grid-template-columns: minmax(0, 1fr) 250px;
-  }
-  .mast {
-    gap: 12px;
+    grid-template-columns: 250px minmax(0, 1fr);
   }
 }
 @media (max-width: 760px) {
   .editor-layout {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "plan" "viewers" "points";
   }
-  .mast {
-    flex-wrap: wrap;
-    padding: 10px 12px;
+  .editor-rail {
+    display: contents;
   }
-  .mast nav {
-    margin: 0;
+  #editorPlan {
+    grid-area: plan;
   }
-  .workspace-name {
-    flex: 1;
+  .editor-rail .pair-section {
+    grid-area: points;
+  }
+  .editor-layout .workbench {
+    grid-area: viewers;
   }
   .stage {
     min-height: 38vh;
@@ -608,16 +723,6 @@ dialog input {
   }
   .instruction {
     font-size: 11px;
-  }
-  .workspace-name {
-    border: 0;
-    padding: 0;
-  }
-  .mast nav {
-    width: 100%;
-  }
-  .mast nav button {
-    flex: 1;
   }
   .pane-head select {
     font-size: 12px;
@@ -703,14 +808,11 @@ dialog input {
 .check-option input {
   accent-color: var(--mint);
 }
-#importDialog {
-  max-width: 460px;
-}
-#importDialog details {
+#libraryImport details {
   margin-top: 10px;
   font-size: 13px;
 }
-#importDialog summary,
+#libraryImport summary,
 .display-settings summary {
   cursor: pointer;
   color: var(--mint);

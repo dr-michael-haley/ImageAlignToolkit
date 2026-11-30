@@ -8,23 +8,168 @@
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="experiment.css" />
+    <link rel="stylesheet" href="workflow-plan.css" />
     <script defer src="vendor/openseadragon.min.js"></script>
     <script defer src="display-pixels.js"></script>
     <script defer src="channel-display.js"></script>
+    <script defer src="vendor/ag-grid-community-36.3.0.min.js"></script>
     <script defer src="experiment.js"></script>
+    <script defer src="protocols.js"></script>
+    <script defer src="library.js"></script>
+    <script defer src="job-board.js"></script>
+    <script defer src="workflow-plan.js"></script>
+    <script defer src="workflow-guidance.js"></script>
+    <script defer src="setup.js"></script>
+    <script defer src="preview.js"></script>
+    <script defer src="landmark-editor.js"></script>
     <script defer src="app.js"></script>
   </head>
   <body>
+    <svg
+      class="icon-defs"
+      aria-hidden="true"
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      <symbol id="icon-plus" viewBox="0 0 24 24">
+        <path d="M12 5v14M5 12h14" />
+      </symbol>
+      <symbol id="icon-lock" viewBox="0 0 24 24">
+        <rect x="4.5" y="10" width="15" height="11" rx="2" />
+        <path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3" />
+      </symbol>
+      <symbol id="icon-unlock" viewBox="0 0 24 24">
+        <rect x="4.5" y="10" width="15" height="11" rx="2" />
+        <path d="M8 10V7a4 4 0 0 1 7.8-1.2M12 14v3" />
+      </symbol>
+      <symbol id="icon-trash" viewBox="0 0 24 24">
+        <path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7" />
+      </symbol>
+      <symbol id="icon-mirror" viewBox="0 0 24 24">
+        <path d="M12 2v3m0 3v3m0 3v3m0 3v2M3 17l5-9v9zm18 0-5-9v9z" />
+      </symbol>
+      <symbol id="icon-forward" viewBox="0 0 24 24">
+        <path d="M4 12h15m-6-6 6 6-6 6" />
+      </symbol>
+      <symbol id="icon-chevron" viewBox="0 0 24 24">
+        <path d="m9 5 7 7-7 7" />
+      </symbol>
+      <symbol id="icon-more" viewBox="0 0 24 24">
+        <g fill="currentColor" stroke="none">
+          <circle cx="4" cy="12" r="2" />
+          <circle cx="12" cy="12" r="2" />
+          <circle cx="20" cy="12" r="2" />
+        </g>
+      </symbol>
+      <symbol id="icon-link" viewBox="0 0 24 24">
+        <path
+          d="m10 13 4-4m-4-1 2-2a4 4 0 0 1 6 6l-2 2m-2 2-2 2a4 4 0 0 1-6-6l2-2"
+        />
+      </symbol>
+      <symbol id="icon-grip" viewBox="0 0 24 24">
+        <path
+          d="M8 5h.1M16 5h.1M8 12h.1M16 12h.1M8 19h.1M16 19h.1"
+          stroke-width="4"
+        />
+      </symbol>
+      <symbol id="icon-close" viewBox="0 0 24 24">
+        <path d="m6 6 12 12M18 6 6 18" />
+      </symbol>
+      <symbol id="icon-filter" viewBox="0 0 24 24">
+        <path d="M3 7h8m5 0h5M3 17h3m5 0h10" />
+        <circle cx="13" cy="7" r="2.5" />
+        <circle cx="8" cy="17" r="2.5" />
+      </symbol>
+    </svg>
     <header class="mast">
       <div class="brand">
         <span class="mark" aria-hidden="true"></span>
         <h1>ImageAlignToolkit</h1>
       </div>
-      <span class="workspace-name" id="workspaceName">Slide workspace</span>
-      <nav aria-label="Workspace files">
-        <span id="sessionMode">Local editor</span>
-        <button id="loadJob">Open experiment</button>
-        <button id="saveJob" disabled>Save experiment</button>
+      <nav
+        class="workflow-tabs"
+        role="tablist"
+        aria-label="Alignment experiment"
+      >
+        <button
+          role="tab"
+          id="tab-slides"
+          aria-controls="step-slides"
+          aria-selected="true"
+        >
+          <span>1</span> Image import
+        </button>
+        <button
+          role="tab"
+          id="tab-jobs"
+          aria-controls="step-jobs"
+          aria-selected="false"
+          tabindex="-1"
+        >
+          <span>2</span> Jobs
+        </button>
+        <button
+          role="tab"
+          id="tab-registration"
+          aria-controls="step-registration"
+          aria-selected="false"
+          tabindex="-1"
+        >
+          <span>3</span> Registration
+        </button>
+        <button
+          role="tab"
+          id="tab-editor"
+          aria-controls="step-editor"
+          aria-selected="false"
+          tabindex="-1"
+        >
+          <span>4</span> Landmark editor
+        </button>
+        <button
+          role="tab"
+          id="tab-preview"
+          aria-controls="step-preview"
+          aria-selected="false"
+          tabindex="-1"
+        >
+          <span>5</span> Preview
+        </button>
+        <button
+          role="tab"
+          id="tab-queue"
+          aria-controls="step-queue"
+          aria-selected="false"
+          tabindex="-1"
+        >
+          <span>6</span> Queue
+        </button>
+        <button
+          role="tab"
+          id="tab-output"
+          aria-controls="step-output"
+          aria-selected="false"
+          tabindex="-1"
+        >
+          <span>7</span> Output &amp; run
+        </button>
+      </nav>
+      <select id="stepPicker" aria-label="Workflow step"></select>
+      <nav class="file-actions" aria-label="Experiment files">
+        <button
+          id="loadJob"
+          aria-label="Open experiment"
+          title="Open experiment"
+        >
+          Open<span class="file-kind"> experiment</span>
+        </button>
+        <button
+          id="saveJob"
+          aria-label="Save experiment"
+          title="Save experiment"
+          disabled
+        >
+          Save<span class="file-kind"> experiment</span>
+        </button>
       </nav>
       <input type="file" accept=".json" id="workspaceFile" hidden /><input
         type="file"
@@ -33,43 +178,7 @@
         hidden
       />
     </header>
-    <nav class="workflow-tabs" role="tablist" aria-label="Alignment experiment">
-      <button
-        role="tab"
-        id="tab-slides"
-        aria-controls="step-slides"
-        aria-selected="true"
-      >
-        <span>1</span> Slides
-      </button>
-      <button
-        role="tab"
-        id="tab-editor"
-        aria-controls="step-editor"
-        aria-selected="false"
-        tabindex="-1"
-      >
-        <span>2</span> Landmark editor
-      </button>
-      <button
-        role="tab"
-        id="tab-queue"
-        aria-controls="step-queue"
-        aria-selected="false"
-        tabindex="-1"
-      >
-        <span>3</span> Job queue
-      </button>
-      <button
-        role="tab"
-        id="tab-output"
-        aria-controls="step-output"
-        aria-selected="false"
-        tabindex="-1"
-      >
-        <span>4</span> Registration &amp; output
-      </button>
-    </nav>
+
     <main class="workflow">
       <section
         id="step-slides"
@@ -77,20 +186,439 @@
         role="tabpanel"
         aria-labelledby="tab-slides"
       >
-        <div class="page-heading">
-          <div>
-            <h2>Slide library</h2>
-            <p id="libraryCount" class="muted"></p>
-          </div>
-          <div class="actions">
-            <button id="openWorkspace">Open overview JSON</button
-            ><button id="addSlides" class="primary">Add slides</button>
+        <div id="slidesJobNav"></div>
+        <div class="import-layout">
+          <section class="setup-panel" aria-labelledby="importHeading">
+            <header class="setup-heading">
+              <h2 id="importHeading">Import images</h2>
+            </header>
+            <section
+              id="libraryImport"
+              aria-label="Import images into the library"
+            >
+              <div id="importChoices">
+                <div class="import-sources">
+                  <button id="chooseFiles" aria-describedby="filesHelp">
+                    Choose image files…
+                  </button>
+                  <p id="filesHelp">
+                    Select individual TIFF, OME-TIFF, PNG, JPEG, MRXS or VSI
+                    files.
+                  </p>
+                  <button id="chooseFolder" aria-describedby="scannerHelp">
+                    Choose scanner folder…
+                  </button>
+                  <p id="scannerHelp">
+                    Find MRXS and VSI markers directly in this folder, or choose
+                    a slide’s companion folder.<span id="scannerUpgrade" hidden>
+                      Relaunch the workstation to enable this picker.</span
+                    >
+                  </p>
+                  <button id="chooseTree" aria-describedby="treeHelp">
+                    Scan folder and subfolders…
+                  </button>
+                  <p id="treeHelp">
+                    Select all supported images throughout a folder for review.
+                    Each scanner dataset stays together.
+                  </p>
+                </div>
+                <details>
+                  <summary>Enter workstation paths</summary>
+                  <label for="sourcePaths"
+                    >One file or folder per line. Folders include their
+                    subfolders.</label
+                  ><textarea id="sourcePaths" rows="3"></textarea
+                  ><button id="addPaths">Review paths</button>
+                </details>
+              </div>
+              <section id="importReview" hidden>
+                <h3>Files to import</h3>
+                <div id="importBrowse"></div>
+                <div class="import-tools">
+                  <input
+                    type="search"
+                    id="importSearch"
+                    aria-label="Search files to import"
+                    placeholder="Search file names or paths"
+                  /><button id="selectShown">Select shown</button
+                  ><button id="clearShown">Clear shown</button>
+                </div>
+                <div id="importFiles" aria-label="Available files"></div>
+                <div class="import-footer">
+                  <span id="importCount" aria-live="polite"></span
+                  ><button id="importSelected" class="primary" disabled>
+                    Import selected
+                  </button>
+                </div>
+              </section>
+              <p id="importStatus" role="status"></p>
+
+              <div class="library-other-inputs">
+                <button id="openWorkspace">Open overview JSON</button>
+                <span>Load a prepared workspace for offline editing.</span>
+              </div>
+            </section>
+          </section>
+          <div id="importLibrarySlot">
+            <section
+              class="setup-panel"
+              id="libraryPanel"
+              aria-labelledby="libraryHeading"
+            >
+              <header class="setup-heading">
+                <button
+                  id="libraryTrayToggle"
+                  class="icon-button"
+                  aria-controls="libraryCollection"
+                  aria-expanded="true"
+                  aria-label="Collapse image library"
+                  title="Collapse image library"
+                >
+                  <svg class="tool-icon" aria-hidden="true">
+                    <use href="#icon-chevron" />
+                  </svg>
+                </button>
+                <h2 id="libraryHeading">Image library</h2>
+                <span id="libraryCount" class="muted"></span>
+                <button class="primary import-only" data-step="jobs">
+                  Set up jobs
+                  <svg class="tool-icon" aria-hidden="true">
+                    <use href="#icon-forward" />
+                  </svg>
+                </button>
+                <button class="jobs-only" data-step="slides">
+                  Import images
+                </button>
+              </header>
+              <div id="libraryCollection">
+                <div class="library-tools">
+                  <input
+                    id="librarySearch"
+                    type="search"
+                    aria-label="Search image library"
+                    placeholder="Search images or channels"
+                  />
+                  <button
+                    id="libraryFilterButton"
+                    aria-expanded="false"
+                    aria-controls="libraryFiltersPanel"
+                    title="Filter images"
+                  >
+                    <svg class="tool-icon" aria-hidden="true">
+                      <use href="#icon-filter" /></svg
+                    >Filters
+                  </button>
+                </div>
+                <div id="libraryFiltersPanel" hidden>
+                  <div id="libraryBrowse"></div>
+                  <label class="library-view-label"
+                    >Show
+                    <select id="libraryView">
+                      <option value="all">All library images</option>
+                      <option value="used">Assigned to jobs</option>
+                      <option value="unused">Unassigned images</option>
+                      <option value="outside">Outside library</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="library-curation">
+                  <span id="librarySelection" class="muted"></span>
+                  <div class="actions">
+                    <button id="editLabels">Edit names</button>
+                    <button id="curateLibrary" type="button">
+                      Remove from library
+                    </button>
+                  </div>
+                </div>
+                <div
+                  id="libraryGrid"
+                  class="setup-grid"
+                  aria-label="Image library"
+                ></div>
+                <p class="setup-hint" id="libraryHint">
+                  Drag images into a job, or select rows and use the job
+                  buttons.
+                </p>
+                <p
+                  class="library-notice"
+                  id="libraryNotice"
+                  role="status"
+                  hidden
+                ></p>
+              </div>
+            </section>
           </div>
         </div>
-        <div id="libraryList" class="slide-library"></div>
-        <div class="step-actions">
-          <button id="libraryNew" class="primary">Set up a section job</button
-          ><button data-step="editor">Open landmark editor</button>
+      </section>
+      <section
+        id="step-jobs"
+        class="workflow-page"
+        role="tabpanel"
+        aria-labelledby="tab-jobs"
+        hidden
+      >
+        <div class="jobs-toolbar" id="setupContext">
+          <div id="jobsJobNav"></div>
+          <button id="libraryNew">
+            <svg class="tool-icon" aria-hidden="true">
+              <use href="#icon-plus" />
+            </svg>
+            New job
+          </button>
+          <details id="jobOptions" class="job-menu">
+            <summary aria-label="Job options" title="Job options">
+              <svg class="tool-icon" aria-hidden="true">
+                <use href="#icon-more" />
+              </svg>
+            </summary>
+            <div class="job-menu-content">
+              <label
+                >Job name<input type="text" id="builderName" maxlength="120"
+              /></label>
+              <label class="preset-choice"
+                ><input type="checkbox" id="cyclePreset" /> Cyclic IF defaults
+                for new rounds</label
+              >
+              <p id="cycleDefaultsHint" class="muted" hidden>
+                Whole images, spatiomic matching and merged channels.
+              </p>
+              <button id="removeJob">Remove job…</button>
+            </div>
+          </details>
+          <button id="builderRegistration" class="primary">
+            Configure registration
+            <svg class="tool-icon" aria-hidden="true">
+              <use href="#icon-forward" />
+            </svg>
+          </button>
+        </div>
+        <div id="jobsGuide" class="workflow-guide"></div>
+        <div class="jobs-layout">
+          <div id="jobsLibrarySlot"></div>
+          <section
+            class="setup-panel plan-panel"
+            aria-labelledby="builderHeading"
+          >
+            <header class="setup-heading">
+              <h2 id="builderHeading">Registration plan</h2>
+              <label class="plan-mode"
+                >Match moving images to
+                <select id="sequenceMode">
+                  <option value="reference">Section reference</option>
+                  <option value="previous">Previous round</option>
+                </select></label
+              >
+            </header>
+            <div class="plan-body">
+              <p id="linkHelp" hidden>
+                Linked images inherit the crop and transform of the image they
+                sit under.
+              </p>
+              <section
+                class="plan-owner reference-owner"
+                aria-labelledby="referenceHeading"
+              >
+                <h3 id="referenceHeading">Reference image</h3>
+                <div class="assign-zone" id="referenceDrop">
+                  <div id="referenceImage"></div>
+                  <button id="useReference">Use selection</button>
+                </div>
+                <div id="referenceLinks"></div>
+              </section>
+              <div class="round-heading">
+                <h3>Moving images</h3>
+                <span id="movingCount" class="muted"></span>
+              </div>
+              <ol
+                id="roundList"
+                aria-label="Moving images in registration order"
+              ></ol>
+              <div id="movingDrop" class="assign-zone">
+                <span>Drop moving images here</span
+                ><button id="addMoving">Add selected</button>
+              </div>
+              <p id="builderStatus" role="status"></p>
+            </div>
+          </section>
+        </div>
+      </section>
+      <section
+        id="step-registration"
+        class="workflow-page"
+        role="tabpanel"
+        aria-labelledby="tab-registration"
+        hidden
+      >
+        <div class="stage-layout">
+          <div id="registrationPlan"></div>
+          <div class="registration-settings">
+            <section id="protocolEditor" aria-labelledby="protocolHeading">
+              <section class="settings-section protocol-settings">
+                <div class="protocol-title">
+                  <h2 id="protocolHeading">Registration protocol</h2>
+                  <div class="protocol-actions">
+                    <button type="button" id="newProtocol">
+                      <svg class="tool-icon" aria-hidden="true">
+                        <use href="#icon-plus" />
+                      </svg>
+                      New protocol
+                    </button>
+                    <button type="button" id="applyAllProtocols" hidden>
+                      Apply to all jobs
+                    </button>
+                  </div>
+                </div>
+                <div id="protocolAssignment">
+                  <label for="pairProtocol">Active protocol</label>
+                  <select id="pairProtocol"></select>
+                  <p
+                    id="protocolScope"
+                    class="registration-note"
+                    role="status"
+                  ></p>
+                  <p class="registration-note protocol-includes">
+                    Shares the registration method, fixed and moving input
+                    levels, landmark fit and interpolation.
+                  </p>
+                  <button id="applyJobProtocol" type="button" hidden>
+                    Use for all pairs in this job
+                  </button>
+                </div>
+                <div class="protocol-management">
+                  <details id="protocolOptions" class="protocol-options" hidden>
+                    <summary>Manage protocols</summary>
+                    <label
+                      >Protocol name<input
+                        type="text"
+                        id="protocolName"
+                        maxlength="120"
+                    /></label>
+                    <div id="unusedProtocols"></div>
+                  </details>
+                  <details id="shareProtocol" class="protocol-options" hidden>
+                    <summary>Choose specific jobs…</summary>
+                    <fieldset>
+                      <legend id="shareProtocolLabel"></legend>
+                      <div id="shareJobChoices"></div>
+                      <button id="shareJobApply" type="button" disabled>
+                        Apply to selected jobs
+                      </button>
+                    </fieldset>
+                  </details>
+                </div>
+                <label for="registrationMethod" class="method-label"
+                  >Registration method</label
+                >
+                <select id="registrationMethod">
+                  <option value="landmarks">Manual landmarks</option>
+                </select>
+                <p class="registration-note" id="noRegistrationPair">
+                  Assign a reference and a moving image in Jobs to configure
+                  registration.
+                </p>
+              </section>
+              <section
+                class="settings-section"
+                id="registrationResolution"
+                hidden
+              >
+                <h2>Input resolution</h2>
+                <div class="registration-fields">
+                  <label
+                    >Fixed alignment level<select id="referenceLevel"></select
+                  ></label>
+                  <label
+                    >Moving alignment level<select id="movingLevel"></select
+                  ></label>
+                </div>
+                <p class="registration-note" id="levelNote"></p>
+                <details
+                  class="registration-note level-warning"
+                  id="levelFallback"
+                  hidden
+                >
+                  <summary></summary>
+                  <ul></ul>
+                </details>
+              </section>
+              <section
+                class="settings-section registration-stage"
+                id="landmarkStage"
+                hidden
+              >
+                <h2><span class="stage-number"></span> Landmark fit</h2>
+                <label
+                  >Landmark transformation<select id="transform">
+                    <option value="tps">Thin-plate spline</option>
+                    <option value="bspline">Cubic B-spline</option>
+                    <option value="affine">Affine</option>
+                    <option value="similarity">Similarity</option>
+                    <option value="rigid">Rigid</option>
+                    <option value="translation">Translation</option>
+                  </select></label
+                >
+                <p class="registration-note" id="landmarkPairsNote"></p>
+              </section>
+              <section
+                class="settings-section registration-stage"
+                id="matchingStage"
+                hidden
+              >
+                <h2>
+                  <span class="stage-number"></span>
+                  <span id="matchingTitle"></span>
+                </h2>
+                <p class="registration-note" id="matchingDescription"></p>
+                <p class="registration-note" id="valisUnavailable" hidden>
+                  Install the optional VALIS worker on the workstation to
+                  preview or run this stage.
+                </p>
+              </section>
+              <section
+                class="settings-section registration-stage"
+                id="siftStage"
+                hidden
+              >
+                <h2><span class="stage-number"></span> SIFT refinement</h2>
+                <p class="registration-note">
+                  SIFT matches features in the translated crops to fit a
+                  homography. If it cannot fit a valid homography, the worker
+                  keeps the translation and flags the result for review.
+                </p>
+              </section>
+              <section
+                class="settings-section"
+                id="registrationResampling"
+                hidden
+              >
+                <h2>Output resampling</h2>
+                <label
+                  >Interpolation<select id="interpolation">
+                    <option value="linear">Linear · intensity images</option>
+                    <option value="nearest">Nearest neighbour · labels</option>
+                  </select></label
+                >
+              </section>
+            </section>
+            <section class="settings-section" id="pairChannels" hidden>
+              <h2>Matching channels for this pair</h2>
+              <div class="registration-fields" id="matchChannels">
+                <label
+                  >Fixed matching channel<select
+                    id="referenceMatchChannel"
+                  ></select
+                ></label>
+                <label
+                  >Moving matching channel<select
+                    id="movingMatchChannel"
+                  ></select
+                ></label>
+              </div>
+              <p class="registration-note" id="inheritedChannel" hidden>
+                The previous round supplies the fixed matching channel.
+              </p>
+            </section>
+          </div>
         </div>
       </section>
       <div
@@ -100,81 +628,116 @@
         aria-labelledby="tab-editor"
         hidden
       >
-        <div class="workbench">
-          <div class="bench-heading">
-            <h2>Landmark editor</h2>
-            <button data-step="queue">Review job queue</button>
-          </div>
-          <div class="region-bar">
-            <label for="regionList">Region job</label
-            ><select id="regionList"></select>
-            <button id="addRegion">New region</button
-            ><button id="manageMoving">Set moving slides</button
-            ><button id="renameRegion">Rename</button
-            ><button id="removeRegion">Remove</button>
-          </div>
-          <div id="panes"></div>
-          <div class="instruction">
-            <span class="crosshair" aria-hidden="true"></span
-            ><strong id="instruction"
-              >Open a workspace to start placing landmarks.</strong
-            ><span>Drag to pan · Scroll to zoom</span>
-          </div>
-        </div>
-        <aside>
+        <div class="editor-rail">
+          <div id="editorPlan"></div>
           <section class="pair-section">
             <div class="section-title">
               <h2>Landmark pairs</h2>
               <span id="pairCount" class="count">0</span>
             </div>
-            <p class="muted">
-              Reference points are shared across moving slides.
+            <p id="editorModel" class="muted"></p>
+            <p id="automaticLandmarkNote" class="muted" hidden>
+              This protocol matches images automatically. You can inspect both
+              images and adjust their crops and display settings.
             </p>
-            <div class="point-table">
+            <div class="point-table" id="landmarkTable">
               <table>
                 <thead>
                   <tr>
                     <th>Point</th>
-                    <th>Reference</th>
+                    <th>Fixed</th>
                     <th>Moving</th>
                   </tr>
                 </thead>
                 <tbody id="rows"></tbody>
               </table>
               <p id="emptyPoints">
-                Click a feature on the reference slide, then its match on the
-                moving slide.
+                Click a feature in either image, then click its match in the
+                other.
               </p>
             </div>
-            <div class="actions">
+            <div class="actions" id="landmarkActions">
               <button id="newPoint" disabled>New point</button
-              ><button id="removeMatch" disabled>Unpair</button
-              ><button id="deletePoint" disabled>Delete point</button>
+              ><button
+                id="removeMatch"
+                disabled
+                title="Remove the selected point from the moving image"
+              >
+                Unpair</button
+              ><button
+                id="deletePoint"
+                disabled
+                title="Delete the landmark and all its observations in this job"
+              >
+                Delete across job
+              </button>
+            </div>
+            <div class="model-meter" id="landmarkReadiness">
+              <progress id="readiness" value="0" max="3"></progress
+              ><span id="needed">3 pairs needed</span>
             </div>
           </section>
-          <section>
-            <h2>Registration preview</h2>
-            <label for="editorMethod">Registration method</label>
-            <select id="editorMethod" disabled></select>
-            <label for="editorTransform">Landmark transformation</label>
-            <select id="editorTransform" disabled>
-              <option value="bspline">Cubic B-spline</option>
-              <option value="tps">Thin-plate spline</option>
-              <option value="affine">Affine</option>
-              <option value="similarity">Similarity</option>
-              <option value="rigid">Rigid</option>
-              <option value="translation">Translation</option>
-            </select>
-            <div class="model-meter">
-              <progress id="readiness" value="0" max="6"></progress
-              ><span id="needed">6 pairs needed</span>
-            </div>
-            <button id="preview" class="wide" disabled>
-              Preview alignment
-            </button>
-          </section>
-        </aside>
+        </div>
+        <div class="workbench">
+          <div id="panes"></div>
+          <div class="instruction">
+            <span
+              class="crosshair"
+              id="landmarkCrosshair"
+              aria-hidden="true"
+            ></span
+            ><strong id="instruction"
+              >Open a workspace to start placing landmarks.</strong
+            ><span>Drag to pan · Scroll to zoom</span>
+          </div>
+        </div>
       </div>
+      <section
+        id="step-preview"
+        class="workflow-page"
+        role="tabpanel"
+        aria-labelledby="tab-preview"
+        hidden
+      >
+        <div class="stage-layout">
+          <div id="previewPlan"></div>
+          <section
+            class="settings-section preview-panel"
+            aria-labelledby="previewHeading"
+          >
+            <h2 id="previewHeading">Alignment preview</h2>
+            <p id="previewPair" class="preview-pair"></p>
+            <div class="preview-controls" id="previewControls" hidden>
+              <label id="previewScopeField"
+                >Compare<select id="previewScope">
+                  <option value="pair">Selected pair</option>
+                  <option value="chain">Composed onto section reference</option>
+                </select></label
+              >
+              <label id="previewStageField"
+                >Show result after<select id="previewStage"></select
+              ></label>
+              <button id="preview" class="primary" disabled>
+                Generate preview
+              </button>
+            </div>
+            <p id="previewScopeNote" class="preview-scope-note" hidden></p>
+            <p id="previewState" role="status"></p>
+            <div id="previewResult" hidden>
+              <div class="overlay">
+                <img id="underlay" alt="Fixed crop" />
+                <img id="overlay" alt="Aligned moving crop" />
+              </div>
+              <div class="preview-blend">
+                <label for="opacity">Moving image opacity</label>
+                <input id="opacity" type="range" min="0" max="100" value="50" />
+                <output id="opacityText" for="opacity">50%</output>
+              </div>
+              <p id="residual"></p>
+            </div>
+          </section>
+        </div>
+      </section>
       <section
         id="step-queue"
         class="workflow-page"
@@ -182,17 +745,16 @@
         aria-labelledby="tab-queue"
         hidden
       >
-        <div class="page-heading">
-          <div>
-            <h2>Job queue</h2>
-            <p class="muted" id="queueSummary"></p>
-          </div>
+        <div class="page-tools">
+          <div id="queueJobNav"></div>
+          <p class="muted" id="queueSummary"></p>
           <button id="queueNew" class="primary">New section job</button>
         </div>
+        <div id="queueGuide" class="workflow-guide"></div>
         <div id="queueList"></div>
         <div class="step-actions">
           <button data-step="output" class="primary">
-            Review registration &amp; output
+            Review output &amp; run
           </button>
         </div>
       </section>
@@ -203,45 +765,15 @@
         aria-labelledby="tab-output"
         hidden
       >
-        <div class="page-heading">
-          <div>
-            <h2>Registration &amp; output</h2>
-            <p class="muted" id="outputSummary"></p>
-          </div>
+        <div class="page-tools">
+          <div id="outputJobNav"></div>
+          <p class="muted" id="outputSummary"></p>
           <button data-step="queue">Edit queue</button>
         </div>
+        <div id="outputGuide" class="workflow-guide"></div>
         <div class="output-grid">
           <div class="settings-section">
-            <h3>Section settings</h3>
-            <label>Section job<select id="settingsRegion"></select></label>
-            <label>Moving slide<select id="settingsMoving"></select></label>
-            <label
-              >Registration method<select id="registrationMethod">
-                <option value="landmarks">Manual landmarks</option>
-              </select></label
-            >
-            <label
-              >Landmark transformation<select id="transform"></select
-            ></label>
-            <div id="matchChannels" hidden>
-              <label
-                >Reference matching channel<select
-                  id="referenceMatchChannel"
-                ></select
-              ></label>
-              <label
-                >Moving matching channel<select id="movingMatchChannel"></select
-              ></label>
-              <p class="muted">
-                Choose channels showing the same structure in both crops.
-              </p>
-            </div>
-            <label
-              >Resampling<select id="interpolation">
-                <option value="linear">Linear · intensity images</option>
-                <option value="nearest">Nearest neighbour · labels</option>
-              </select></label
-            >
+            <h2>Job output</h2>
             <label
               >Section output subfolder<input
                 id="sectionFolder"
@@ -249,14 +781,46 @@
                 maxlength="100"
                 autocomplete="off"
             /></label>
+            <label
+              >Section output levels<select id="outputLevelMode">
+                <option value="auto">
+                  Automatic pyramid from full resolution
+                </option>
+                <option value="custom">Choose levels to save</option>
+              </select></label
+            >
+            <fieldset id="outputLevelChoices" hidden>
+              <legend>Levels to save</legend>
+              <div id="outputLevels"></div>
+            </fieldset>
+            <p class="muted" id="outputLevelSummary" aria-live="polite"></p>
             <label class="check-option"
               ><input id="mergeChannels" type="checkbox" /> Also save a merged
               OME-TIFF for this region</label
             >
             <p id="mergeNote" class="muted" hidden></p>
+            <p id="linkedOutputNote" class="muted" hidden></p>
+            <div class="output-sharing">
+              <button
+                type="button"
+                id="applyOutputAll"
+                aria-describedby="outputShareScope"
+              >
+                Apply output settings to all jobs
+              </button>
+              <p class="registration-note" id="outputShareScope">
+                Copy the output levels and merged OME-TIFF setting. Each job
+                keeps its own subfolder and linked image choices.
+              </p>
+              <p
+                class="registration-note"
+                id="outputShareStatus"
+                role="status"
+              ></p>
+            </div>
           </div>
           <div class="settings-section export-section">
-            <h3>Experiment output</h3>
+            <h2>Experiment output</h2>
             <label
               >Experiment name<input
                 id="experimentName"
@@ -279,14 +843,14 @@
             <dl>
               <div>
                 <dt>Format</dt>
-                <dd>Pyramidal OME-TIFF</dd>
+                <dd>OME-TIFF</dd>
               </div>
               <div>
                 <dt>Grid</dt>
                 <dd>Reference box</dd>
               </div>
               <div>
-                <dt>Aligned crops</dt>
+                <dt>Moving registrations</dt>
                 <dd id="targetCount">0</dd>
               </div>
               <div>
@@ -306,83 +870,62 @@
         </div>
         <section class="run-report" id="runReport" hidden>
           <div class="page-heading">
-            <h3>Submitted run</h3>
+            <h2>Submitted run</h2>
             <button id="openSubmitted">Open submitted queue</button>
           </div>
           <div id="runRows"></div>
         </section>
       </section>
     </main>
-    <footer>
-      <span class="status-dot"></span
-      ><span id="status" role="status">Ready</span>
-    </footer>
-    <dialog id="sectionDialog">
-      <form id="sectionForm">
-        <h2 id="sectionTitle">New section job</h2>
-        <label
-          >Section name<input
-            id="sectionName"
-            type="text"
-            required
-            maxlength="120"
-        /></label>
-        <label>Reference slide<select id="sectionReference"></select></label>
-        <fieldset>
-          <legend>Moving slides</legend>
-          <div id="sectionTargets"></div>
-        </fieldset>
-        <p class="muted">
-          Each moving slide has its own crop and landmark matches for this
-          reference section.
-        </p>
-        <p id="sectionError" role="alert"></p>
-        <div class="actions">
-          <button id="cancelSection" type="button">Cancel</button
-          ><button class="primary" id="commitSection">
-            Open in landmark editor
+    <footer class="statusbar">
+      <div class="session-info">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="sessionMode">Local editor</span>
+        <span class="workspace-name" id="workspaceName">Slide workspace</span>
+      </div>
+      <span id="status" role="status">Ready</span>
+      <div
+        role="group"
+        id="analysisActivity"
+        aria-label="Analysis activity"
+        hidden
+      >
+        <div id="runActivity" hidden>
+          <progress
+            id="globalProgress"
+            max="1"
+            aria-label="Experiment progress"
+          ></progress
+          ><span id="globalRunLabel" role="status"></span
+          ><span id="runPercent" hidden></span
+          ><button type="button" id="activityDetails">Run details</button>
+        </div>
+        <div id="previewActivity" hidden>
+          <progress
+            id="previewProgress"
+            aria-label="Computing alignment preview"
+          ></progress
+          ><span id="globalPreviewLabel" role="status"></span
+          ><button type="button" id="viewReadyPreview" hidden>
+            View preview
           </button>
         </div>
-      </form>
-    </dialog>
-    <dialog id="importDialog">
-      <div class="section-title">
-        <h2>Add slides</h2>
-        <button id="closeImport">Close</button>
       </div>
-      <p class="muted">
-        Choose MRXS, VSI or TIFF files on the workstation. Keep MRXS and VSI
-        marker files beside their original companion folders.
-      </p>
-      <div id="importChoices">
+    </footer>
+    <dialog id="labelsDialog" aria-labelledby="labelsTitle">
+      <form id="labelsForm">
+        <h2 id="labelsTitle">Image and channel names</h2>
+        <p class="muted" id="labelSource"></p>
+        <label>Image alias<input id="imageAlias" maxlength="120" /></label>
+        <fieldset>
+          <legend>Channel names</legend>
+          <div id="channelAliases"></div>
+        </fieldset>
         <div class="actions">
-          <button id="chooseFiles" class="primary">Choose slide files…</button
-          ><button id="chooseFolder">Choose folder…</button>
+          <button id="cancelLabels" type="button">Cancel</button>
+          <button class="primary">Save names</button>
         </div>
-        <details>
-          <summary>Enter workstation paths</summary>
-          <label for="sourcePaths">One file or folder per line</label
-          ><textarea id="sourcePaths" rows="3"></textarea
-          ><button id="addPaths">Add these paths</button>
-        </details>
-      </div>
-      <p id="importStatus" role="status"></p>
-    </dialog>
-    <dialog id="comparison">
-      <div class="section-title">
-        <h2>Alignment preview</h2>
-        <button id="closePreview">Close</button>
-      </div>
-      <div class="overlay">
-        <img id="underlay" alt="Reference overview" /><img
-          id="overlay"
-          alt="Aligned moving overview"
-        />
-      </div>
-      <label for="opacity"
-        >Moving slide opacity <output id="opacityText">50%</output></label
-      ><input id="opacity" type="range" min="0" max="100" value="50" />
-      <p id="residual"></p>
+      </form>
     </dialog>
     <dialog id="boundsDialog">
       <form id="boundsForm">
@@ -406,22 +949,20 @@
         </div>
         <p id="boxError" role="alert"></p>
         <div class="actions">
-          <button type="button" id="wholeBox">Use whole slide</button
+          <button type="button" id="wholeBox">Whole image</button
           ><button type="button" id="cancelBox">Cancel</button
           ><button class="primary">Apply box</button>
         </div>
-        <button type="button" id="excludeMoving" hidden>
-          Remove moving slide from this region
-        </button>
       </form>
     </dialog>
     <template id="pane">
       <section class="pane">
         <div class="pane-head">
           <h3></h3>
-          <select class="slide-select"></select>
+          <strong class="assigned-slide"></strong>
           <div class="box-controls">
             <button class="draw-box" disabled>Draw box</button
+            ><button class="whole-image" disabled>Whole image</button
             ><button class="edit-box" disabled>Enter bounds</button
             ><button class="fit-box" disabled>Fit box</button>
           </div>
@@ -429,7 +970,23 @@
         </div>
         <div class="stage">
           <div class="viewer"></div>
+          <div class="point-layer"></div>
           <div class="box-drawing" hidden></div>
+          <div class="point-tools" role="group" hidden>
+            <span class="point-count"></span>
+            <button class="point-lock" type="button" aria-pressed="false">
+              <svg class="tool-icon" aria-hidden="true">
+                <use href="#icon-unlock" />
+              </svg>
+              <span>Unlocked</span>
+            </button>
+            <button class="point-delete" type="button" disabled>
+              <svg class="tool-icon" aria-hidden="true">
+                <use href="#icon-trash" />
+              </svg>
+            </button>
+            <span class="point-missing" role="status" hidden></span>
+          </div>
           <div class="welcome">
             <span class="glass-slide" aria-hidden="true"></span>
             <h4></h4>
@@ -460,6 +1017,17 @@
               >
                 <path d="M20 10a8 8 0 1 0-1.4 7.1M20 4v6h-6" />
               </svg>
+            </button>
+            <button
+              data-zoom="mirror"
+              aria-label="Mirror view horizontally"
+              aria-pressed="false"
+              title="Mirror this view horizontally"
+            >
+              <svg class="tool-icon" aria-hidden="true">
+                <use href="#icon-mirror" />
+              </svg>
+              <span>Mirror</span>
             </button>
             <button
               data-zoom="expand"

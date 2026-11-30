@@ -17,6 +17,18 @@ def fit_size(width, height, limit):
     return max(1, round(width * scale)), max(1, round(height * scale))
 
 
+def crop_level_size(slide, level):
+    """Size of the crop at native level sampling, rounded to the nearest pixel."""
+    return tuple(
+        max(1, (2 * length * n + full) // (2 * full))
+        for length, n, full in zip(
+            (slide["width"], slide["height"]),
+            slide["levels"][level],
+            slide["levels"][0],
+        )
+    )
+
+
 def resize(array, size):
     if array.shape[:2] == size[::-1]:
         return array
@@ -39,6 +51,69 @@ class Slide:
     rgb = False
     colors = None
 
+    @property
+    def level_dimensions(self):
+        return [(self.width, self.height)]
+
+    def level_spacing(self, level):
+        w, h = self.level_dimensions[level]
+        return self.width / w, self.height / h
+
+    def read_native(self, level, rect, channel):
+        if level != 0:
+            raise ValueError("Unknown source level")
+        return self.read(rect, rect[2:], channel)
+
+    def read_detail(self, rect, size, channel, level, *, exact=False):
+        """Level-zero field of view, with a selected finest native detail level."""
+        if level is None:
+            return self.read(rect, size, channel)
+        dims = self.level_dimensions
+        if type(level) is not int or not 0 <= level < len(dims):
+            raise ValueError("Unknown source level")
+        x, y, w, h = rect
+        if not exact:
+            nw, nh = dims[min(level + 1, len(dims) - 1)]
+            if w * nw >= size[0] * self.width and h * nh >= size[1] * self.height:
+                return self.read(rect, size, channel)
+        if not exact and level == 0:
+            return self.read(rect, size, channel)
+        lw, lh = dims[level]
+        dx, dy = self.level_spacing(level)
+        sx, sy = 1 / dx, 1 / dy
+        left, top = math.floor(x * sx), math.floor(y * sy)
+        right, bottom = (
+            min(lw, math.ceil((x + w) * sx)),
+            min(lh, math.ceil((y + h) * sy)),
+        )
+        block = self.read_native(
+            level, (left, top, right - left, bottom - top), channel
+        )
+        # Preserve the fractional crop origin on the native pixel grid.
+        box = (
+            max(0.0, x * sx - left),
+            max(0.0, y * sy - top),
+            min(block.shape[1], (x + w) * sx - left),
+            min(block.shape[0], (y + h) * sy - top),
+        )
+        if block.shape[:2] == size[::-1] and box == (0, 0, size[0], size[1]):
+            return block
+
+        def plane(a):
+            # Pillow resizes float planes without clipping signed or 16-bit values.
+            values = np.asarray(
+                Image.fromarray(a.astype(np.float32)).resize(
+                    size, Image.Resampling.BILINEAR, box=box
+                )
+            )
+            return (np.rint(values) if a.dtype.kind in "iu" else values).astype(a.dtype)
+
+        return (
+            plane(block)
+            if block.ndim == 2
+            else np.stack([plane(a) for a in block.transpose(2, 0, 1)], axis=-1)
+        )
+
     def overview(self, channel, limit=1400):
         size = fit_size(self.width, self.height, limit)
         return self.read((0, 0, self.width, self.height), size, channel)
@@ -50,18 +125,21 @@ class Slide:
 class CroppedSlide(Slide):
     """A zero-based, bounded view over a reader's level-zero coordinate system."""
 
-    def __init__(self, source, box):
+    def __init__(self, source, box, detail=None):
         self.source = source
         self.x, self.y, self.width, self.height = box
         self.rgb, self.dtype, self.names = source.rgb, source.dtype, source.names
         self.title, self.mpp = source.title, source.mpp
         self.colors = getattr(source, "colors", None)
+        self.detail = detail
 
     def read(self, rect, size, channel):
         x, y, w, h = rect
         if min(x, y) < 0 or min(w, h) <= 0 or x + w > self.width or y + h > self.height:
             raise ValueError("Requested pixels outside the selected box")
-        return self.source.read((self.x + x, self.y + y, w, h), size, channel)
+        return self.source.read_detail(
+            (self.x + x, self.y + y, w, h), size, channel, self.detail
+        )
 
 
 class Mirax(Slide):
@@ -105,17 +183,38 @@ class Mirax(Slide):
         x, y, w, h = rect
         level = self.slide.get_best_level_for_downsample(min(w / size[0], h / size[1]))
         scale = self.slide.level_downsamples[level]
+        array = self._region(
+            level, (x, y), (math.ceil(w / scale), math.ceil(h / scale)), channel
+        )
+        return resize(array, size)
+
+    @property
+    def level_dimensions(self):
+        return [
+            (math.ceil(self.width / s), math.ceil(self.height / s))
+            for s in self.slide.level_downsamples
+        ]
+
+    def read_native(self, level, rect, channel):
+        x, y, w, h = rect
+        scale = self.slide.level_downsamples[level]
+        return self._region(
+            level, (round(x * scale), round(y * scale)), (w, h), channel
+        )
+
+    def _region(self, level, location, size, channel):
         region = self.slide.read_region(
-            (self.origin[0] + x, self.origin[1] + y),
-            level,
-            (math.ceil(w / scale), math.ceil(h / scale)),
+            tuple(o + i for o, i in zip(self.origin, location)), level, size
         )
         background = Image.new("RGB", region.size, "#" + self.background)
         background.paste(region, mask=region.getchannel("A"))
-        array = resize(np.asarray(background), size)
+        array = np.asarray(background)
         if self.rgb:
             return array if channel is None else array[:, :, channel]
         return array[:, :, self.bands[channel]]
+
+    def level_spacing(self, level):
+        return (self.slide.level_downsamples[level],) * 2
 
     def close(self):
         self.slide.close()
@@ -195,6 +294,19 @@ class Olympus(Slide):
             raise ValueError("This scene has mixed channel data types.")
         self.dtype = types.pop()
         self.title = f"{path.name} · {scene.name or f'Scene {index + 1}'}"
+
+    @property
+    def level_dimensions(self):
+        sizes = [
+            self.scene.get_zoom_level_info(i).size
+            for i in range(self.scene.num_zoom_levels)
+        ]
+        return [(size.width, size.height) for size in sizes] or [
+            (self.width, self.height)
+        ]
+
+    def read_native(self, level, rect, channel):
+        return self.scene.read_block_from_level(level, rect, channel_indices=[channel])
 
     def read(self, rect, size, channel):
         # SlideIO takes scene-relative coordinates, even for a scene with a slide offset.
@@ -278,6 +390,22 @@ class OmeTiff(Slide):
                         else None
                         for ch in channels
                     ]
+            elif series.pages[0].resolutionunit in (2, 3):
+                unit = 25400 if series.pages[0].resolutionunit == 2 else 10000
+                self.mpp = tuple(
+                    unit / density if density else None
+                    for density in series.pages[0].resolution
+                )
+            elif (self.file.imagej_metadata or {}).get("unit", "").lower() in (
+                "micron",
+                "microns",
+                "um",
+                "µm",
+            ):
+                self.mpp = tuple(
+                    1 / d if d else None for d in series.pages[0].resolution
+                )
+                self.imagej_spacing = True
             self.levels = []
             for level in series.levels:
                 store = level.aszarr(level=0)
@@ -286,6 +414,28 @@ class OmeTiff(Slide):
         except BaseException:
             self.close()
             raise
+
+    @property
+    def level_dimensions(self):
+        return [
+            (a.shape[self.axes.index("X")], a.shape[self.axes.index("Y")])
+            for a in self.levels
+        ]
+
+    def read_native(self, level, rect, channel):
+        x, y, w, h = rect
+        idx = {
+            "X": slice(x, x + w),
+            "Y": slice(y, y + h),
+            "C": channel or 0,
+            "S": slice(None) if self.rgb and channel is None else channel or 0,
+        }
+        array = self.levels[level]
+        keys = tuple(idx.get(a, 0) for a in self.axes)
+        axes = [a for a, k in zip(self.axes, keys) if isinstance(k, slice)]
+        return np.asarray(array[keys]).transpose(
+            [axes.index(a) for a in ("YXS" if "S" in axes else "YX")]
+        )
 
     def read(self, rect, size, channel):
         x, y, w, h = rect
@@ -361,9 +511,81 @@ class OmeTiff(Slide):
         self.file.close()
 
 
-def discover(root):
-    for folder, dirs, files in os.walk(root):
-        if "job.json" in files and "results.json" in files:
+class Raster(Slide):
+    """Single-resolution microscope images, decoded by Pillow."""
+
+    def __init__(self, path, index):
+        self.image = Image.open(path)
+        try:
+            if index or getattr(self.image, "n_frames", 1) != 1:
+                raise ValueError("Choose a single-frame image")
+            if self.image.mode not in ("L", "I;16", "I;16B", "RGB", "RGBA", "LA"):
+                raise ValueError(
+                    f"Unsupported PNG/JPEG colour mode {self.image.mode}. Supply grayscale or RGB."
+                )
+            if self.image.format == "PNG" and len(self.image.getbands()) > 1:
+                with path.open("rb") as stream:
+                    if stream.read(25)[24] == 16:
+                        raise ValueError(
+                            "For 16-bit multichannel PNGs, supply a 16-bit TIFF to preserve all channel values."
+                        )
+            self.width, self.height = self.image.size
+            self.title = path.name
+            self.rgb = self.image.mode == "RGB"
+            self.dtype = np.dtype(
+                "uint16" if self.image.mode.startswith("I;16") else "uint8"
+            )
+            self.names = (
+                list(self.image.getbands())
+                if self.image.mode.endswith("A")
+                else ["Red", "Green", "Blue"]
+                if self.rgb
+                else ["Intensity"]
+            )
+        except BaseException:
+            self.image.close()
+            raise
+
+    def read(self, rect, size, channel):
+        x, y, w, h = rect
+        block = self.image.crop((x, y, x + w, y + h))
+        if len(self.names) > 1 and channel is not None:
+            block = block.getchannel(channel)
+        return resize(np.asarray(block).astype(self.dtype, copy=False), size)
+
+    def close(self):
+        self.image.close()
+
+
+RASTER_SUFFIXES = (".png", ".jpg", ".jpeg")
+IMAGE_SUFFIXES = (".vsi", ".mrxs", ".tif", ".tiff", *RASTER_SUFFIXES)
+
+
+def scanner_companion_markers(folder):
+    """Resolve a selected MRXS or VSI data directory back to its marker."""
+    names = {folder.name.casefold() + ".mrxs"}
+    if folder.name.startswith("_") and folder.name.endswith("_"):
+        names.add(folder.name[1:-1].casefold() + ".vsi")
+    return sorted(
+        p for p in folder.parent.iterdir() if p.name.casefold() in names and p.is_file()
+    )
+
+
+def discover(root, *, scope=None, onerror=None):
+    if scope in ("scanner", "tree"):
+        owners = scanner_companion_markers(root)
+        if owners:
+            yield from owners
+            return
+    if scope == "scanner":
+        yield from sorted(
+            p
+            for p in root.iterdir()
+            if p.suffix.lower() in (".mrxs", ".vsi") and p.is_file()
+        )
+        return
+    for folder, dirs, files in os.walk(root, onerror=onerror):
+        if scope != "tree" and "job.json" in files and "results.json" in files:
             dirs.clear()
             continue
         markers = {
@@ -375,16 +597,20 @@ def discover(root):
             if f.lower().endswith(".vsi")
         )
         dirs[:] = sorted(
-            d for d in dirs if not d.startswith(".") and d.casefold() not in markers
+            d
+            for d in dirs
+            if (scope == "tree" or not d.startswith("."))
+            and d.casefold() not in markers
+            and not Path(folder, d).is_junction()
         )
         for name in sorted(files):
-            if name.lower().endswith(
-                (".mrxs", ".vsi", ".ome.tif", ".ome.tiff", ".tif", ".tiff")
-            ):
+            if name.lower().endswith(IMAGE_SUFFIXES):
                 yield Path(folder, name)
 
 
 def series_count(path):
+    if path.suffix.lower() in RASTER_SUFFIXES:
+        return 1
     if path.suffix.lower() == ".vsi":
         import slideio
 
@@ -410,9 +636,11 @@ def series_count(path):
 
 
 def open_slide(path, index):
-    reader = {".mrxs": Mirax, ".vsi": Olympus}.get(path.suffix.lower(), OmeTiff)(
-        path, index
-    )
+    reader = {
+        ".mrxs": Mirax,
+        ".vsi": Olympus,
+        **dict.fromkeys(RASTER_SUFFIXES, Raster),
+    }.get(path.suffix.lower(), OmeTiff)(path, index)
     if reader.dtype.name not in (
         "uint8",
         "uint16",
@@ -436,8 +664,10 @@ def descriptor(slide, path, root, index):
         "title": slide.title,
         "width": slide.width,
         "height": slide.height,
+        "levels": [list(size) for size in slide.level_dimensions],
         "origin": list(slide.origin),
         "mpp": list(slide.mpp),
+        **({"imagejSpacing": True} if getattr(slide, "imagej_spacing", False) else {}),
         "objective": getattr(slide, "objective", None),
         "channels": slide.names,
         "colors": slide.colors,

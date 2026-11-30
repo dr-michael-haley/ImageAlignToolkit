@@ -12,29 +12,35 @@ const minima = {
 };
 const app = {
   slides: new Map(),
+  library: new Set(),
   token: null,
   canImport: false,
-  imported: new Set(),
   dirty: false,
   running: false,
   preparing: false,
 };
-function newRegion(name = "Region 1", reference = null, moving = null) {
-  return {
+function newRegion(name = "Job 1", reference = null, moving = null) {
+  const region = {
     id: newSectionId(),
     enabled: true,
     configured: false,
     subfolder: "",
     name,
     referenceBox: null,
+    referenceLinkedImages: [],
     mergeChannels: false,
+    outputLevels: null,
+    sequenceMode: "reference",
     reference,
     moving,
     landmarks: [],
     targets: new Map(),
+    protocols: [],
     selected: null,
     nextId: 1,
   };
+  addProtocol(region);
+  return region;
 }
 let current = newRegion();
 let regions = [current];
@@ -44,12 +50,11 @@ const status = (message) => {
   $("status").textContent = message;
 };
 const blankTarget = () => ({
-  method: "landmarks",
+  ...protocolDefaults,
   assigned: false,
   box: null,
-  transform: "bspline",
-  interpolation: "linear",
   points: [],
+  linkedImages: [],
 });
 const target = () => current.targets.get(current.moving);
 const getSlide = (side) => app.slides.get(current[side]);
@@ -114,7 +119,14 @@ function sameSource(record, slide) {
       "mpp",
       "origin",
       "rgb",
-    ].every((key) => JSON.stringify(record[key]) === JSON.stringify(slide[key]))
+    ].every(
+      (key) =>
+        JSON.stringify(record[key]) === JSON.stringify(slide[key]) ||
+        (key === "mpp" &&
+          slide.imagejSpacing &&
+          !record.imagejSpacing &&
+          JSON.stringify(record.mpp) === "[null,null]"),
+    )
   );
 }
 function record(slide) {
@@ -139,33 +151,113 @@ function activeTargets(region = current) {
       t.assigned ||
       t.box ||
       t.points.length ||
-      t.transform !== "bspline" ||
+      t.transform !== protocolDefaults.transform ||
       t.interpolation !== "linear",
   );
 }
-function job(region = current, entries = activeTargets(region)) {
+function linksFor(region, ownerId) {
+  return ownerId === region.reference
+    ? region.referenceLinkedImages
+    : region.targets.get(ownerId)?.linkedImages;
+}
+function imageAssignments(region) {
+  return [region.reference, ...activeTargets(region).map(([id]) => id)]
+    .filter(Boolean)
+    .flatMap((id) => [{ id, includeInMerge: true }, ...linksFor(region, id)]);
+}
+function compatibleLinkGrid(owner, slide) {
+  return (
+    owner.width === slide.width &&
+    owner.height === slide.height &&
+    owner.origin.every((v, i) => v === slide.origin[i]) &&
+    owner.mpp.every(
+      (v, i) =>
+        v == null ||
+        slide.mpp[i] == null ||
+        Math.abs(v - slide.mpp[i]) <= 1e-8 + 1e-5 * Math.abs(v),
+    )
+  );
+}
+function savedLinks(links) {
+  return links.map(({ id, includeInMerge }) => ({
+    slide: record(app.slides.get(id)),
+    includeInMerge,
+  }));
+}
+function unanchoredLandmarkIds(region, entries) {
+  const anchorIds = new Set(region.landmarks.map((p) => p.id));
+  const unanchored = new Set();
+  for (const [, t] of entries)
+    for (const { id } of t.points) if (!anchorIds.has(id)) unanchored.add(id);
+  return [...unanchored];
+}
+function job(
+  region = current,
+  entries = activeTargets(region),
+  { includeLinks = true } = {},
+) {
+  const linked =
+    includeLinks &&
+    (region.referenceLinkedImages.length ||
+      entries.some(([, t]) => t.linkedImages.length));
+  const unanchored = unanchoredLandmarkIds(region, entries);
   return {
-    schema: "pyramid-register/job/2",
+    schema: linked ? "pyramid-register/job/3" : "pyramid-register/job/2",
     id: region.id,
+    colour: region.colour,
     enabled: region.enabled,
     subfolder: region.subfolder.trim(),
     name: region.name,
     coordinates: "level-0-pixel-centres",
     reference: record(app.slides.get(region.reference)),
     referenceBox: region.referenceBox,
+    ...(linked &&
+      region.referenceLinkedImages.length && {
+        referenceLinkedImages: savedLinks(region.referenceLinkedImages),
+      }),
     mergeChannels: region.mergeChannels,
+    outputLevels: region.outputLevels,
+    sequenceMode: region.sequenceMode,
+    protocols: region.protocols,
+    ...(region.cycleDefaults && { cycleDefaults: true }),
     landmarks: region.landmarks,
-    targets: entries.map(([key, t]) => ({
+    ...(unanchored.length && { unanchoredLandmarkIds: unanchored }),
+    targets: entries.map(([key, { linkedImages, ...t }]) => ({
       slide: record(app.slides.get(key)),
       ...t,
+      ...(linked &&
+        linkedImages.length && { linkedImages: savedLinks(linkedImages) }),
     })),
   };
 }
 function boxFor(side) {
   return side === "reference" ? current.referenceBox : target()?.box;
 }
+// The fixed image of an adjacent link can be a moving image from the preceding round.
+// Keep the job's reference separate because every export still uses its pixel grid.
+function editorPrevious(side) {
+  return side === "reference" ? previousRound(current, current.moving) : null;
+}
+function editorSlide(side) {
+  const previous = editorPrevious(side);
+  return previous ? app.slides.get(previous[0]) : getSlide(side);
+}
+function editorBox(side) {
+  const previous = editorPrevious(side);
+  return previous ? previous[1].box : boxFor(side);
+}
+function editorLevel(side) {
+  const previous = editorPrevious(side);
+  return previous ? previous[1].movingLevel : target()?.[side + "Level"];
+}
+function usesEditorLandmarks() {
+  return !!target() && minimumPairs(target()) > 0;
+}
 function fullBox(slide) {
   return [0, 0, slide.width, slide.height];
+}
+function initialBox(slide) {
+  return slide.levels?.length === 1 ? fullBox(slide) : null;
 }
 function validBox(box, slide) {
   return (
@@ -198,29 +290,29 @@ function discard(message) {
 }
 function chooseMoving(key) {
   current.moving = key;
-  if (key && !current.targets.has(key)) current.targets.set(key, blankTarget());
+
   current.selected = null;
+  current.pointAction = null;
 }
 function updateSlides(keepViews = false) {
   for (const side of ["reference", "moving"]) {
-    const slides = [...app.slides.values()].filter(
-      (s) => side === "reference" || s.id !== current.reference,
-    );
-    selectOptions(
-      panes[side].select,
-      slides.length
-        ? slides.map((s) =>
-            option(
-              s.id,
-              s.path.includes("/")
-                ? s.path.slice(0, s.path.lastIndexOf("/") + 1) + s.title
-                : s.title,
-            ),
-          )
-        : [option("", "Choose a slide")],
-      current[side],
-    );
-    if (!keepViews || panes[side].slideId !== current[side]) openPane(side);
+    const slide = editorSlide(side);
+    const label = slide ? slideLabel(slide) : "Unassigned";
+    panes[side].name.textContent = label;
+    panes[side].name.title = label;
+    panes[side].el.querySelector("h3").textContent =
+      side === "moving"
+        ? "Moving image"
+        : editorPrevious(side)
+          ? "Fixed image · previous round"
+          : "Fixed image · section reference";
+    if (
+      !keepViews ||
+      panes[side].needsOpen ||
+      panes[side].slideId !== (slide?.id ?? null) ||
+      panes[side].detail !== editorLevel(side)
+    )
+      openPane(side);
   }
   render();
 }
@@ -268,28 +360,41 @@ function openWorkspace(doc, token = null) {
   if (!discard("Replace the current workspace and discard unsaved landmarks?"))
     return;
   app.slides = slides;
+  app.library = workspaceLibrary(slides, token);
   app.locations = doc.locations || {};
   app.valisWorker = Boolean(doc.valisWorker);
+  app.resolutionSelection = !token || Boolean(doc.resolutionSelection);
+  app.cyclicRegistration = !token || Boolean(doc.cyclicRegistration);
+  app.curationLabels = !token || Boolean(doc.curationLabels);
+  app.canImport = Boolean(token && doc.slideImport);
+  app.importReview = Boolean(token && doc.importReview);
+  app.scopedImport = Boolean(token && doc.scopedImport);
+  app.linkedImages = !token || Boolean(doc.linkedImages);
+  app.roundLandmarks = !token || Boolean(doc.roundLandmarks);
+  app.runState = null;
+  app.runMessage = "";
+  app.stagedPreviews = Boolean(doc.stagedPreviews);
+  resetPreview();
+  updateActivity();
   experimentSettings.name = "Alignment experiment";
   experimentSettings.directory = "";
-  app.runState = null;
-  libraryKey = queueKey = "";
-  app.canImport = Boolean(token && doc.slideImport);
-  app.imported.clear();
+  resetSetup();
+  queueKey = "";
   for (const pane of Object.values(panes)) {
     pane.displays.clear();
+    pane.pointsLocked = false;
     pane.dataSlide = null;
     pane.lastState = null;
     pane.el.querySelector(".retain").checked = true;
   }
-  current = newRegion("Region 1", doc.slides[0]?.id ?? null);
+  current = newRegion("Job 1");
   regions = [current];
   app.token = token;
   app.output = doc.output;
   app.running = false;
   app.dirty = false;
-  chooseMoving(doc.slides[1]?.id ?? null);
-  app.workspaceName = doc.name;
+
+  app.workspaceName = slides.size ? doc.name : "Slide workspace";
   $("sessionMode").textContent = token ? "Workstation" : "Portable overviews";
   $("jobStatus").textContent = token
     ? "Destination · " + doc.output
@@ -297,14 +402,21 @@ function openWorkspace(doc, token = null) {
   $("jobProgress").hidden = true;
   updateSlides();
   status(
-    [slides.size + " slides available", ...(doc.warnings || [])].join("\n"),
+    [
+      app.library.size +
+        (app.library.size === 1 ? " image in library" : " images in library"),
+      ...(doc.warnings || []),
+    ].join("\n"),
   );
 }
-function parseRegion(data, index) {
+function parseRegion(data, index, legacyVariants) {
   const legacy = data.schema === "pyramid-register/job/1";
   const reference = resolveSavedSlide(data.reference);
   if (
-    (!legacy && data.schema !== "pyramid-register/job/2") ||
+    (!legacy &&
+      !["pyramid-register/job/2", "pyramid-register/job/3"].includes(
+        data.schema,
+      )) ||
     data.coordinates !== "level-0-pixel-centres" ||
     !reference
   )
@@ -319,13 +431,43 @@ function parseRegion(data, index) {
     p[1] >= 0 &&
     p[0] <= slide.width - 1 &&
     p[1] <= slide.height - 1;
-  const referenceBox = legacy ? fullBox(data.reference) : data.referenceBox;
+  const referenceBox = legacy
+    ? fullBox(reference)
+    : (data.referenceBox ?? initialBox(reference));
   if (referenceBox !== null && !validBox(referenceBox, data.reference))
     throw Error("Invalid reference box.");
   const ids = new Set(),
     targets = new Map();
   if (!Array.isArray(data.landmarks) || !Array.isArray(data.targets))
     throw Error("Invalid landmark job.");
+  const used = new Set([reference.id]);
+  function readLinks(links = [], owner) {
+    if (
+      !Array.isArray(links) ||
+      (links.length && data.schema !== "pyramid-register/job/3")
+    )
+      throw Error("Invalid linked image list or job version.");
+    return links.map((entry) => {
+      const slide = resolveSavedSlide(entry?.slide);
+      if (
+        !slide ||
+        used.has(slide.id) ||
+        typeof entry.includeInMerge !== "boolean" ||
+        !compatibleLinkGrid(owner, slide)
+      )
+        throw Error(
+          "A linked image is missing, duplicated or has a different pixel grid from " +
+            slideLabel(owner) +
+            ".",
+        );
+      used.add(slide.id);
+      return { id: slide.id, includeInMerge: entry.includeInMerge };
+    });
+  }
+  const referenceLinkedImages = readLinks(
+    data.referenceLinkedImages,
+    reference,
+  );
   for (const row of data.landmarks) {
     if (
       !Number.isSafeInteger(row.id) ||
@@ -337,11 +479,19 @@ function parseRegion(data, index) {
       throw Error("Invalid reference landmark.");
     ids.add(row.id);
   }
+  const unanchored = data.unanchoredLandmarkIds ?? [];
+  if (!Array.isArray(unanchored)) throw Error("Invalid round landmark IDs.");
+  for (const id of unanchored) {
+    if (!Number.isSafeInteger(id) || id < 1 || ids.has(id))
+      throw Error("Invalid round landmark ID.");
+    ids.add(id);
+  }
   for (const t of data.targets) {
     const slide = resolveSavedSlide(t.slide),
       matched = new Set();
-    if (!slide || slide.id === reference.id || targets.has(slide.id))
+    if (!slide || used.has(slide.id))
       throw Error("A moving slide is missing, different or duplicated.");
+    used.add(slide.id);
     if (
       !Object.hasOwn(registrationMethods, t.method ?? "landmarks") ||
       !Object.hasOwn(minima, t.transform) ||
@@ -349,7 +499,7 @@ function parseRegion(data, index) {
       !Array.isArray(t.points)
     )
       throw Error("Unknown registration settings.");
-    const box = legacy ? fullBox(slide) : t.box;
+    const box = legacy ? fullBox(slide) : (t.box ?? initialBox(slide));
     if (box !== null && !validBox(box, slide))
       throw Error("Invalid moving box.");
     for (const p of t.points) {
@@ -376,11 +526,35 @@ function parseRegion(data, index) {
       )
         throw Error("Invalid registration channel.");
     }
+    for (const [side, source] of [
+      ["reference", reference],
+      ["moving", slide],
+    ]) {
+      const level = t[side + "Level"];
+      if (
+        level != null &&
+        (!app.resolutionSelection ||
+          !Number.isInteger(level) ||
+          level < 0 ||
+          level >= (source.levels?.length ?? 0))
+      )
+        throw Error(
+          "This workspace does not contain the selected " +
+            side +
+            " alignment level.",
+        );
+    }
     targets.set(slide.id, {
+      protocolId: t.protocolId,
+      reviewedPlan:
+        typeof t.reviewedPlan === "string" ? t.reviewedPlan : undefined,
       method: t.method ?? "landmarks",
       referenceChannel: t.referenceChannel,
       movingChannel: t.movingChannel,
+      referenceLevel: t.referenceLevel,
+      movingLevel: t.movingLevel,
       assigned: true,
+      linkedImages: readLinks(t.linkedImages, slide),
       box,
       points: t.points,
       transform: t.transform,
@@ -392,6 +566,8 @@ function parseRegion(data, index) {
     throw Error("Missing region name.");
   const region = newRegion(name, reference.id);
   region.configured = true;
+  region.colour = validJobColour(data.colour) ? data.colour : null;
+  region.cycleDefaults = data.cycleDefaults === true;
   if (data.id !== undefined) {
     if (typeof data.id !== "string" || !data.id)
       throw Error("Invalid section identifier.");
@@ -405,15 +581,23 @@ function parseRegion(data, index) {
   region.subfolder = data.subfolder ?? "";
   region.mergeChannels = data.mergeChannels ?? false;
   region.referenceBox = referenceBox;
+  region.referenceLinkedImages = referenceLinkedImages;
+  region.sequenceMode = data.sequenceMode ?? "reference";
+  if (!["reference", "previous"].includes(region.sequenceMode))
+    throw Error("Unknown cycle matching strategy.");
+  region.outputLevels = data.outputLevels ?? null;
+  if (
+    region.outputLevels !== null &&
+    (!app.resolutionSelection ||
+      !Array.isArray(region.outputLevels) ||
+      !validOutputLevels(region))
+  )
+    throw Error("Invalid saved output levels for the reference box.");
   region.landmarks = data.landmarks;
   region.targets = targets;
+  restoreProtocols(region, data.protocols, legacyVariants);
   region.nextId = Math.max(0, ...ids) + 1;
-  region.moving =
-    [...targets.keys()][0] ??
-    [...app.slides.keys()].find((k) => k !== region.reference) ??
-    null;
-  if (region.moving && !targets.has(region.moving))
-    targets.set(region.moving, blankTarget());
+  region.moving = [...targets.keys()][0] ?? null;
   return region;
 }
 async function loadJob(data) {
@@ -443,6 +627,7 @@ async function loadJob(data) {
       const added = await request("/api/add-slides", {
         mode: "paths",
         paths: [...new Set(missing.map((s) => s.location))],
+        rounds: missing.filter((s) => s.slide.cycleSources).map((s) => s.slide),
       });
       if (session !== app.token) return;
       for (const slide of added.slides) app.slides.set(slide.id, slide);
@@ -450,17 +635,43 @@ async function loadJob(data) {
       updateSlides(true);
     }
   }
-  const loaded = jobs.map(parseRegion);
+  const shared = experiment && data.sharedProtocols === true;
+  const legacyVariants = shared ? new Map() : undefined;
+  const loaded = jobs.map((doc, index) =>
+    parseRegion(doc, index, legacyVariants),
+  );
+  const labels = savedLabels(data.sources, jobs);
+  const library = experimentLibrary(data, loaded);
+  const draft = experiment && data.setupDraft;
+  if (
+    draft &&
+    (typeof draft.name !== "string" ||
+      !draft.name.trim() ||
+      draft.name.length > 120 ||
+      typeof draft.cycleDefaults !== "boolean")
+  )
+    throw Error("Invalid draft section settings.");
   if (new Set(loaded.map((r) => r.id)).size !== loaded.length)
     throw Error("Duplicate section identifiers in the experiment.");
+  if (draft || !loaded.length) {
+    const region = newRegion(draft?.name || "Job 1");
+    if (validJobColour(draft?.colour)) region.colour = draft.colour;
+    region.cycleDefaults = !!draft?.cycleDefaults;
+    restoreProtocols(region, draft?.protocols, legacyVariants);
+    loaded.push(region);
+  }
+  restoreProtocolSharing(loaded, shared);
   experimentSettings.name = experiment ? data.name : "Alignment experiment";
   experimentSettings.directory = experiment
     ? (data.output?.directory ?? "")
     : "";
-  if (!loaded.length) {
-    const [reference, moving] = app.slides.keys();
-    loaded.push(newRegion("Region 1", reference, moving));
-  }
+  for (const slide of app.slides.values())
+    applyLabels(slide, labels.get(slide.id));
+  resetPreview();
+  updateActivity();
+  resetSetup();
+  app.library = library;
+  rememberLibrary();
   regions = loaded;
   queueKey = "";
   current = regions[0];
@@ -468,29 +679,34 @@ async function loadJob(data) {
   if (data.viewers) restoreViewers(data.viewers);
   app.dirty = false;
   updateSlides();
-  showStep("queue", true);
+  showStep(jobs.length ? "queue" : "slides", true);
   status("Experiment restored.");
 }
-function savedViewers() {
+function savedViewers(sources) {
   return Object.fromEntries(
     Object.entries(panes).map(([side, pane]) => [
       side,
       {
         retain: pane.el.querySelector(".retain").checked,
-        slides: [...pane.displays].map(([id, s]) => ({
-          slide: record(app.slides.get(id)),
-          dtype: s.dtype,
-          selected: s.selected,
-          mode: s.mode,
-          linked: s.linked,
-          full: s.full,
-          layers: s.layers.map(({ colour, enabled, low, high }) => ({
-            colour,
-            enabled,
-            low,
-            high,
+        pointsLocked: pane.pointsLocked,
+        slides: [...pane.displays]
+          .filter(([id]) => sources.has(id))
+          .map(([id, s]) => ({
+            slide: record(app.slides.get(id)),
+            dtype: s.dtype,
+            selected: s.selected,
+            mode: s.mode,
+            linked: s.linked,
+            full: s.full,
+            mirrored: !!s.mirrored,
+            rotation: s.rotation ?? 0,
+            layers: s.layers.map(({ colour, enabled, low, high }) => ({
+              colour,
+              enabled,
+              low,
+              high,
+            })),
           })),
-        })),
       },
     ]),
   );
@@ -515,6 +731,7 @@ function restoreViewers(viewers) {
     pane.displays.clear();
     pane.lastState = null;
     const saved = viewers[side];
+    pane.pointsLocked = saved?.pointsLocked === true;
     pane.el.querySelector(".retain").checked = saved?.retain !== false;
     for (const settings of Array.isArray(saved?.slides) ? saved.slides : []) {
       const slide = resolveSavedSlide(settings.slide);
@@ -560,6 +777,10 @@ function restoreViewers(viewers) {
         mode: settings.mode,
         linked: slide.rgb && settings.linked === true,
         full: settings.full === true,
+        mirrored: settings.mirrored === true,
+        rotation: Number.isFinite(settings.rotation)
+          ? settings.rotation % 360
+          : 0,
         undo: null,
       });
     }
@@ -578,12 +799,13 @@ function buildPane(side) {
     : "The moving slide will be resampled onto the reference grid.";
   find(".open").hidden = !reference;
   find(".open").onclick = () =>
-    app.canImport ? $("addSlides").click() : $("workspaceFile").click();
+    showStep(app.library.size ? "jobs" : "slides", true);
   $("panes").append(el);
   const viewer = OpenSeadragon({
     element: find(".viewer"),
     showNavigationControl: false,
     drawer: "canvas",
+    overlayPreserveContentDirection: false,
     animationTime: 0.25,
     blendTime: 0.12,
     maxImageCacheCount: 150,
@@ -597,17 +819,14 @@ function buildPane(side) {
   const pane = {
     el,
     viewer,
-    select: find(".slide-select"),
+    name: find(".assigned-slide"),
     channel: find(".channel"),
     channelSpec: "0",
     displays: new Map(),
     generation: 0,
     loaded: false,
   };
-  pane.select.setAttribute(
-    "aria-label",
-    reference ? "Reference slide" : "Moving slide",
-  );
+  initLandmarkTools(side, pane);
   pane.channel.setAttribute("aria-label", side + " display channel");
   find(".retain").onchange = () => {
     app.dirty = true;
@@ -624,15 +843,22 @@ function buildPane(side) {
     render();
   };
   find(".edit-box").onclick = () => editBounds(side);
+  find(".whole-image").onclick = () => {
+    cancelDrawing(pane);
+    applyBox(side, fullBox(editorSlide(side)));
+  };
   find(".fit-box").onclick = () => fitBox(side);
   surface.onpointerdown = (event) => {
     if (!event.isPrimary || event.button !== 0) return;
     const box = surface.getBoundingClientRect();
     const start = slidePixel(
       side,
-      new OpenSeadragon.Point(
-        event.clientX - box.left,
-        event.clientY - box.top,
+      reflectPixel(
+        viewer.viewport,
+        new OpenSeadragon.Point(
+          event.clientX - box.left,
+          event.clientY - box.top,
+        ),
       ),
     );
     if (!start) return;
@@ -643,9 +869,12 @@ function buildPane(side) {
     const bounds = surface.getBoundingClientRect();
     const end = slidePixel(
       side,
-      new OpenSeadragon.Point(
-        event.clientX - bounds.left,
-        event.clientY - bounds.top,
+      reflectPixel(
+        viewer.viewport,
+        new OpenSeadragon.Point(
+          event.clientX - bounds.left,
+          event.clientY - bounds.top,
+        ),
       ),
       true,
     );
@@ -675,42 +904,33 @@ function buildPane(side) {
     cancelDrawing(pane);
     render();
   };
-  pane.select.onchange = () => {
-    const key = pane.select.value;
-    if (reference) {
-      if (
-        (current.referenceBox ||
-          activeTargets().length ||
-          current.landmarks.length) &&
-        !window.confirm(
-          "Changing this region’s reference clears its boxes and landmarks. Continue?",
-        )
-      ) {
-        pane.select.value = current.reference;
-        return;
-      }
-      current.reference = key;
-      current.referenceBox = null;
-      current.landmarks = [];
-      current.targets = new Map();
-      current.nextId = 1;
-      chooseMoving(
-        current.moving !== key
-          ? current.moving
-          : ([...app.slides.keys()].find((k) => k !== key) ?? null),
-      );
-      app.dirty = true;
-      updateSlides();
-    } else {
-      chooseMoving(key);
-      openPane("moving");
-      render();
-    }
-  };
   viewer.addHandler("open", () => {
+    const state = pane.displays.get(pane.slideId);
+    viewer.viewport.setRotation(state?.rotation ?? 0, true);
+    viewer.viewport.setFlip(!!state?.mirrored);
+    showMirrorState();
     pane.loaded = true;
     render();
   });
+  function showMirrorState() {
+    const mirrored = viewer.viewport.getFlip();
+    const button = find('[data-zoom="mirror"]');
+    button.setAttribute("aria-pressed", String(mirrored));
+    button.querySelector("span").textContent = mirrored ? "Mirrored" : "Mirror";
+    button.title = mirrored
+      ? "Mirrored view · restore original orientation"
+      : "Mirror this view horizontally";
+  }
+  function storeOrientation() {
+    const state = pane.displays.get(pane.slideId);
+    if (!pane.loaded || !state) return;
+    state.rotation = viewer.viewport.getRotation();
+    state.mirrored = viewer.viewport.getFlip();
+    app.dirty = true;
+    showMirrorState();
+  }
+  viewer.addHandler("rotate", storeOrientation);
+  viewer.addHandler("flip", storeOrientation);
   viewer.addHandler("open-failed", () =>
     status(
       "Could not open this slide. Check the workspace and reader messages.",
@@ -723,12 +943,12 @@ function buildPane(side) {
       );
   });
   viewer.addHandler("canvas-click", (event) => {
-    if (!event.quick || !pane.loaded) return;
+    if (!event.quick || !pane.loaded || !usesEditorLandmarks()) return;
     event.preventDefaultAction = true;
     clickPane(side, event.position);
   });
   find(".viewer").addEventListener("keydown", (event) => {
-    if (event.key === "Enter" && pane.loaded) {
+    if (event.key === "Enter" && pane.loaded && usesEditorLandmarks()) {
       event.preventDefault();
       clickPane(
         side,
@@ -743,13 +963,14 @@ function buildPane(side) {
     button.onclick = guard(async () => {
       if (!pane.loaded) return;
       const zoom = button.dataset.zoom;
-      const slide = getSlide(side),
+      const slide = editorSlide(side),
         vp = viewer.viewport;
       if (zoom === "expand") {
         if (document.fullscreenElement) await document.exitFullscreen();
         else await el.requestFullscreen();
       } else if (zoom === "rotate")
         vp.setRotation((vp.getRotation() + 90) % 360);
+      else if (zoom === "mirror") vp.setFlip(!vp.getFlip());
       else if (zoom === "native" || button.dataset.mag) {
         const item = viewer.world.getItemAt(0);
         const mpp = slide.mpp[Math.abs(Math.round(vp.getRotation() / 90)) % 2];
@@ -780,8 +1001,9 @@ function referencePitch(slide) {
 }
 async function openPane(side, retain = false) {
   const pane = panes[side],
-    slide = getSlide(side),
+    slide = editorSlide(side),
     el = pane.el;
+  cancelPointDrag(pane);
   if (activeStep !== "editor") {
     pane.needsOpen = true;
     pane.loaded = false;
@@ -804,17 +1026,17 @@ async function openPane(side, retain = false) {
   pane.viewer.close();
   const generation = ++pane.generation;
   pane.slideId = slide?.id ?? null;
+  pane.detail = editorLevel(side);
   el.querySelector(".welcome").hidden = !!slide;
-  if (!slide && side === "reference") {
-    el.querySelector(".welcome h4").textContent = app.canImport
-      ? "Add your first slide"
-      : "Open a slide workspace";
-    el.querySelector(".welcome p").textContent = app.canImport
-      ? "Choose scanner files or a folder on the workstation."
-      : "Choose the overview file prepared from your slide folder.";
-    el.querySelector(".open").textContent = app.canImport
-      ? "Add slides"
-      : "Open overview JSON";
+  if (!slide) {
+    el.querySelector(".welcome h4").textContent =
+      "No assigned " + side + " image";
+    el.querySelector(".welcome p").textContent = app.library.size
+      ? "Assign the images for this pair in Jobs."
+      : "Add images to the library to start a job.";
+    el.querySelector(".open").textContent = app.library.size
+      ? "Open Jobs"
+      : "Open image import";
   }
   el.querySelector(".zoom").hidden = !slide;
   el.querySelector(".size").textContent = slide
@@ -888,6 +1110,7 @@ async function openPane(side, retain = false) {
     const query = new URLSearchParams({
       id: slide.id,
       c: pane.channelSpec,
+      ...(pane.detail != null ? { detail: pane.detail } : {}),
     }).toString();
     source.getTileUrl = (level, x, y) =>
       "/api/tile?" + query + "&level=" + level + "&x=" + x + "&y=" + y;
@@ -915,11 +1138,24 @@ async function openPane(side, retain = false) {
       vp.zoomTo(savedView.zoom, null, true);
       vp.panTo(savedView.center, true);
     });
-  else if (boxFor(side))
+  else if (editorBox(side))
     pane.viewer.addOnceHandler(
       "open",
       () => generation === pane.generation && fitBox(side, true),
     );
+  pane.viewer.addOnceHandler("open", () => {
+    if (generation !== pane.generation) return;
+    const request = pane.centreWhenOpen;
+    pane.centreWhenOpen = null;
+    if (
+      request?.region !== current ||
+      request.moving !== current.moving ||
+      request.id !== current.selected
+    )
+      return;
+    const row = observations(side).find((p) => p.id === request.id);
+    if (row) pane.viewer.viewport.panTo(position(side, row.point), true);
+  });
   pane.viewer.open(source);
 }
 function cancelDrawing(pane) {
@@ -929,7 +1165,7 @@ function cancelDrawing(pane) {
 }
 function slidePixel(side, pixel, clamp = false) {
   const pane = panes[side],
-    slide = getSlide(side),
+    slide = editorSlide(side),
     image = pane.viewer.world.getItemAt(0);
   const size = image.getContentSize();
   const loc = image.viewportToImageCoordinates(
@@ -951,7 +1187,7 @@ function boxRect(side, box) {
   return new OpenSeadragon.Rect(a.x, a.y, b.x - a.x, b.y - a.y);
 }
 function fitBox(side, immediate = false) {
-  const box = boxFor(side),
+  const box = editorBox(side),
     pane = panes[side];
   if (box && pane.viewer.world.getItemAt(0)) {
     const rect = boxRect(side, box);
@@ -969,28 +1205,44 @@ function fitBox(side, immediate = false) {
   }
 }
 function applyBox(side, box) {
-  const slide = getSlide(side);
+  const slide = editorSlide(side);
   const outside = observations(side).find((p) => !insideBox(p.point, box));
   const message = !validBox(box, slide)
     ? "Enter a positive box within the slide dimensions."
     : outside
       ? "This box excludes P" +
         outside.id +
-        ". Move or remove that point first."
+        (usesEditorLandmarks()
+          ? ". Move or remove that point first."
+          : ". Include the saved landmark in the crop, or edit it in a pair that uses landmarks.")
       : "";
   if (message) {
     status(message);
     return message;
   }
-  if (side === "reference") current.referenceBox = box;
-  else target().box = box;
+  let adjusted = false;
+  const previous = editorPrevious(side);
+  if (previous) previous[1].box = box;
+  else if (side === "reference") {
+    current.referenceBox = box;
+    if (current.outputLevels && !validOutputLevels(current)) {
+      const choices = outputChoices(current);
+      current.outputLevels = [
+        ...new Set(
+          current.outputLevels.map(
+            (i) => choices.filter((c) => c.level <= i).at(-1).level,
+          ),
+        ),
+      ];
+      adjusted = true;
+    }
+  } else target().box = box;
   dirty();
   fitBox(side);
   status(
-    (side === "reference" ? "Reference" : "Moving") +
-      " box set for " +
-      current.name +
-      ".",
+    "Crop set for " +
+      slideLabel(slide) +
+      (adjusted ? ". Output levels adjusted to the new crop size." : "."),
   );
   return "";
 }
@@ -1004,16 +1256,13 @@ function editBounds(side) {
   cancelDrawing(panes[side]);
   render();
   boundsSide = side;
-  $("boundsTitle").textContent =
-    side === "reference" ? "Reference box" : "Moving box";
-  $("excludeMoving").hidden =
-    side !== "moving" || !activeTargets().some(([id]) => id === current.moving);
+  $("boundsTitle").textContent = "Crop for " + slideLabel(editorSlide(side));
   $("boxError").textContent = "";
-  fillBounds(boxFor(side));
+  fillBounds(editorBox(side));
   $("boundsDialog").showModal();
 }
 function position(side, point) {
-  const slide = getSlide(side),
+  const slide = editorSlide(side),
     image = panes[side].viewer.world.getItemAt(0),
     size = image.getContentSize();
   return image.imageToViewportCoordinates(
@@ -1022,41 +1271,29 @@ function position(side, point) {
   );
 }
 function observations(side) {
-  return side === "reference" ? current.landmarks : (target()?.points ?? []);
+  if (side === "moving") return target()?.points ?? [];
+  return editorPrevious(side)?.[1].points ?? current.landmarks;
 }
 function drawMarkers(side) {
   const pane = panes[side];
   pane.viewer.clearOverlays();
+  syncLandmarks(side);
   if (!pane.loaded || !pane.viewer.world.getItemAt(0)) return;
-  const box = pane.draftBox || boxFor(side);
+  const box = pane.draftBox || editorBox(side);
   if (box) {
     const outline = document.createElement("div");
     outline.className = "box-outline " + side + (pane.draftBox ? " draft" : "");
     pane.viewer.addOverlay({ element: outline, location: boxRect(side, box) });
   }
-  for (const p of observations(side)) {
-    const marker = document.createElement("span");
-    marker.className = [
-      "marker",
-      side,
-      p.id === current.selected ? "selected" : "",
-    ].join(" ");
-    marker.textContent = p.id;
-    pane.viewer.addOverlay({
-      element: marker,
-      location: position(side, p.point),
-      placement: OpenSeadragon.Placement.CENTER,
-      checkResize: false,
-    });
-  }
 }
 function clickPane(side, pixel) {
+  if (activeStep !== "editor" || !usesEditorLandmarks()) return;
   const pane = panes[side],
-    slide = getSlide(side),
+    slide = editorSlide(side),
     image = pane.viewer.world.getItemAt(0);
   if (!slide || !image || !target()) return;
   const viewport = pane.viewer.viewport;
-  if (!current.referenceBox || !target().box) {
+  if (!editorBox("reference") || !editorBox("moving")) {
     status("Set a box on each slide before placing matching landmarks.");
     return;
   }
@@ -1066,34 +1303,24 @@ function clickPane(side, pixel) {
         .pixelFromPoint(position(side, row.point), true)
         .distanceTo(pixel) < 11
     ) {
-      current.selected = row.id;
-      render();
+      selectLandmark(row.id);
       return;
     }
   }
+  if (pane.pointsLocked) {
+    status(
+      "Unlock landmarks on the " +
+        sideName(side) +
+        " image to place or move a point.",
+    );
+    return;
+  }
   const point = slidePixel(side, pixel);
-  if (!point || !insideBox(point, boxFor(side))) {
+  if (!point || !insideBox(point, editorBox(side))) {
     status("Place the landmark inside the " + side + " box.");
     return;
   }
-  if (side === "reference") {
-    if (current.selected === null) {
-      const id = current.nextId++;
-      current.landmarks.push({ id, point });
-      current.selected = id;
-    } else
-      current.landmarks.find((p) => p.id === current.selected).point = point;
-  } else {
-    if (current.selected === null) {
-      status("Select or place a reference landmark first.");
-      return;
-    }
-    const row = target().points.find((p) => p.id === current.selected);
-    if (row) row.point = point;
-    else target().points.push({ id: current.selected, point });
-    current.selected = null;
-  }
-  dirty();
+  placeLandmark(side, point);
 }
 function mergedSampleBytes(slides) {
   const types = slides.map((s) => s.dtype);
@@ -1115,25 +1342,19 @@ function mergedSampleBytes(slides) {
   return 1;
 }
 function render() {
+  assignJobColours();
   const t = target(),
-    paired = t?.points.length ?? 0,
-    needed = t ? minimumPairs(t) : minima.bspline;
-  selectOptions(
-    $("regionList"),
-    regions.map((r, i) => option(String(i), r.name)),
-    String(regions.indexOf(current)),
-  );
-  $("regionList").disabled = regions.length < 2;
-  $("addRegion").disabled = app.slides.size < 2;
-  $("renameRegion").disabled = !current.reference;
-  $("removeRegion").disabled = !hasSection(current);
+    paired = linkPairCount(current, current.moving),
+    needed = t ? minimumPairs(t) : minima[protocolDefaults.transform],
+    landmarksEnabled = usesEditorLandmarks();
   for (const side of ["reference", "moving"]) {
     const pane = panes[side],
-      box = boxFor(side),
+      box = editorBox(side),
       el = pane.el;
-    el.querySelector(".draw-box").disabled = el.querySelector(
-      ".edit-box",
-    ).disabled = !pane.loaded;
+    for (const control of el.querySelectorAll(
+      ".draw-box, .edit-box, .whole-image",
+    ))
+      control.disabled = !pane.loaded;
     el.querySelector(".draw-box").textContent = el.querySelector(".box-drawing")
       .hidden
       ? box
@@ -1141,47 +1362,78 @@ function render() {
         : "Draw box"
       : "Cancel drawing";
     el.querySelector(".fit-box").disabled = !box || !pane.loaded;
-    el.querySelector(".box-summary").textContent = box
-      ? format(box[2]) +
-        " × " +
-        format(box[3]) +
-        " px · at " +
-        format(box[0]) +
-        ", " +
-        format(box[1])
-      : "No box selected";
+    const summary = el.querySelector(".box-summary");
+    if (box) {
+      const size = format(box[2]) + " × " + format(box[3]) + " px";
+      const slide = editorSlide(side);
+      summary.textContent =
+        box[2] === slide.width && box[3] === slide.height
+          ? "Whole image · " + size
+          : size + " · at " + format(box[0]) + ", " + format(box[1]);
+    } else summary.textContent = "No box selected";
   }
+  if (!landmarksEnabled) {
+    current.selected = null;
+    current.pointAction = null;
+  }
+  $("automaticLandmarkNote").hidden = !t || landmarksEnabled;
+  for (const id of [
+    "landmarkTable",
+    "landmarkActions",
+    "landmarkReadiness",
+    "landmarkCrosshair",
+    "pairCount",
+  ])
+    $(id).hidden = !landmarksEnabled;
+  const focusedPoint =
+    document.activeElement?.closest("#rows button")?.dataset.pointId;
   $("rows").replaceChildren();
-  for (const p of current.landmarks) {
+  const fixedPoints = new Map(
+    observations("reference").map((p) => [p.id, p.point]),
+  );
+  const movingPoints = new Map(
+    observations("moving").map((p) => [p.id, p.point]),
+  );
+  const pointIds = landmarksEnabled
+    ? new Set([...fixedPoints.keys(), ...movingPoints.keys()])
+    : new Set();
+  for (const id of [...pointIds].sort((a, b) => a - b)) {
     const row = $("rows").insertRow(),
       select = document.createElement("button");
-    select.textContent = "P" + p.id;
-    select.setAttribute("aria-label", "Select landmark " + p.id);
-    select.setAttribute("aria-pressed", String(p.id === current.selected));
-    select.onclick = () => {
-      current.selected = p.id;
-      render();
-    };
-    row.classList.toggle("selected", p.id === current.selected);
+    select.textContent = "P" + id;
+    select.dataset.pointId = id;
+    select.setAttribute("aria-label", "Centre on landmark P" + id);
+    select.setAttribute("aria-pressed", String(id === current.selected));
+    row.onclick = () => selectLandmark(id, true);
+    row.title = "Centre the views on P" + id;
+    row.classList.toggle("selected", id === current.selected);
     row.insertCell().append(select);
-    row.insertCell().textContent = p.point.join(", ");
-    row.insertCell().textContent =
-      t?.points.find((q) => q.id === p.id)?.point.join(", ") ?? "—";
+    row.insertCell().textContent = fixedPoints.get(id)?.join(", ") ?? "—";
+    row.insertCell().textContent = movingPoints.get(id)?.join(", ") ?? "—";
   }
-  $("emptyPoints").hidden = !!current.landmarks.length;
+  if (focusedPoint)
+    $("rows")
+      .querySelector('[data-point-id="' + focusedPoint + '"]')
+      ?.focus({ preventScroll: true });
+  $("emptyPoints").hidden = pointIds.size > 0;
   $("pairCount").textContent = paired + " paired";
-  $("newPoint").disabled = !t || current.selected === null;
-  $("deletePoint").disabled = current.selected === null;
-  $("removeMatch").disabled = !t?.points.some((p) => p.id === current.selected);
-  $("saveJob").disabled = !getSlide("reference");
+  $("newPoint").disabled =
+    !landmarksEnabled || editorSides.every((side) => panes[side].pointsLocked);
+  $("deletePoint").disabled =
+    !landmarksEnabled || current.selected === null || selectionLocked();
+  $("removeMatch").disabled =
+    !landmarksEnabled ||
+    panes.moving.pointsLocked ||
+    !movingPoints.has(current.selected);
+  $("saveJob").disabled = !app.slides.size;
   $("mergeChannels").checked = current.mergeChannels;
   $("mergeChannels").disabled = !getSlide("reference");
   $("mergeNote").hidden = !current.mergeChannels;
   $("mergeNote").textContent =
-    "Includes every reference and aligned moving channel, including channels hidden in the viewers.";
+    "Includes reference and moving channels, plus linked images marked for merging in Jobs.";
   $("loadJob").disabled = !app.token && !app.slides.size;
   $("transform").disabled = $("interpolation").disabled = !t;
-  $("transform").value = t?.transform ?? "bspline";
+  $("transform").value = t?.transform ?? protocolDefaults.transform;
   $("interpolation").value = t?.interpolation ?? "linear";
   $("readiness").hidden = !needed;
   $("readiness").max = needed || 1;
@@ -1198,18 +1450,6 @@ function render() {
             " more " +
             (needed - paired === 1 ? "pair" : "pairs") +
             " needed";
-  $("preview").disabled =
-    !app.token ||
-    !panes.reference.loaded ||
-    !panes.moving.loaded ||
-    !current.referenceBox ||
-    !t?.box ||
-    (t.method?.startsWith("valis-") && !app.valisWorker) ||
-    paired < needed ||
-    app.preparing;
-  $("preview").title = app.token
-    ? ""
-    : "Alignment preview is available in a workstation session";
   const issues = [],
     links = [];
   let count = 0,
@@ -1218,24 +1458,29 @@ function render() {
   const included = jobs.filter((r) => r.enabled);
   for (const r of included) {
     const entries = activeTargets(r);
-    const issue = (msg, key) => {
+    const issue = (msg, key, step) => {
       issues.push(msg);
       const b = document.createElement("button");
+      markJob(b, r);
       b.textContent = r.name + " · " + msg;
       b.onclick = () => {
-        editPair(r, key);
+        if (!entries.length) return openSetup(r);
+        goToAlignment(step || "editor", r, key || entries[0][0]);
       };
       links.push(b);
     };
     for (const item of sectionIssues(r))
       issue(
-        (item.id ? app.slides.get(item.id).title + " · " : "") + item.message,
+        (item.id ? slideLabel(app.slides.get(item.id)) + " · " : "") +
+          item.message,
         item.id,
+        item.step,
       );
     const problem = folderProblem(r, jobs);
     if (problem) {
       issues.push(problem);
       const b = node("button", r.name + " · " + problem);
+      markJob(b, r);
       b.onclick = () => {
         current = r;
         updateSlides();
@@ -1245,16 +1490,25 @@ function render() {
     }
     count += entries.length;
     if (r.referenceBox && entries.length) {
-      const sources = [r.reference, ...entries.map(([id]) => id)].map((key) =>
-        app.slides.get(key),
-      );
-      const pixels = r.referenceBox[2] * r.referenceBox[3];
-      const mergedBytes = r.mergeChannels ? mergedSampleBytes(sources) : 0;
-      for (const s of sources) {
+      const sources = imageAssignments(r);
+      const finest = r.outputLevels?.length
+        ? outputChoices(r).find((c) => r.outputLevels.includes(c.level))?.size
+        : r.referenceBox.slice(2);
+      const pixels = finest ? finest[0] * finest[1] : 0;
+      const mergedBytes = r.mergeChannels
+        ? mergedSampleBytes(
+            sources
+              .filter((s) => s.includeInMerge)
+              .map((s) => app.slides.get(s.id)),
+          )
+        : 0;
+      for (const { id, includeInMerge } of sources) {
+        const s = app.slides.get(id);
         bytes +=
           pixels *
           s.channels.length *
-          (Number(s.dtype.match(/\d+$/)[0]) / 8 + mergedBytes);
+          (Number(s.dtype.match(/\d+$/)[0]) / 8 +
+            (includeInMerge ? mergedBytes : 0));
       }
     }
   }
@@ -1272,106 +1526,94 @@ function render() {
       : (bytes / 2 ** 20).toFixed(1) + " MiB"
     : "—";
   $("instruction").textContent = !t
-    ? app.canImport
-      ? "Add slides to choose a reference and a moving slide."
-      : app.slides.size
-        ? "Open a workspace with at least two slides."
-        : "Open a workspace to start placing landmarks."
+    ? "Assign a reference and a moving image to a job in Jobs."
     : Object.values(panes).some(
           (p) => !p.el.querySelector(".box-drawing").hidden,
         )
       ? "Drag between opposite corners of the tissue region. Press Escape to cancel."
-      : !current.referenceBox || !t.box
+      : !editorBox("reference") || !t.box
         ? "Draw a box around the corresponding tissue on each slide."
         : !needed
-          ? "Preview the automatic fit. Choose the matching channels in Registration & output."
-          : current.selected === null
-            ? "Place a reference point or select an existing landmark."
-            : "P" +
-              current.selected +
-              " selected. Click the moving match, or reposition the reference.";
-  for (const side of ["reference", "moving"]) drawMarkers(side);
+          ? "Automatic registration · landmarks are disabled for this pair."
+          : landmarkInstruction();
+  if (activeStep === "editor")
+    for (const side of editorSides) {
+      renderPointTools(side);
+      drawMarkers(side);
+    }
   renderWorkflow();
 }
-async function showPreview() {
-  const region = current,
-    moving = current.moving;
-  const payload = () => ({
-    job: job(current, [[current.moving, target()]]),
-    channel: panes.moving.channelSpec,
-    referenceChannel: panes.reference.channelSpec,
-  });
-  const requested = payload(),
-    snapshot = JSON.stringify(requested);
-  app.preparing = true;
-  render();
-  status("Computing the aligned overview…");
-  try {
-    const over = await request("/api/preview", requested);
-    if (
-      current !== region ||
-      current.moving !== moving ||
-      JSON.stringify(payload()) !== snapshot
-    ) {
-      status(
-        "The region changed. Preview it again to see the current alignment.",
-      );
-      return;
-    }
-    $("underlay").src = over.referenceUrl;
-    $("overlay").src = over.url;
-    const summary = [];
-    if (over.inliers)
-      summary.push(
-        "VALIS · " +
-          over.inliers +
-          " feature matches · RMS " +
-          over.featureRmsOverviewPixels.toFixed(2) +
-          " matching-image pixels.",
-      );
-    if (over.rmsMovingPixels != null) {
-      const before = over.initialLandmarkRmsMovingPixels;
-      summary.push(
-        "Manual landmark RMS " +
-          (before != null ? before.toFixed(2) + " → " : "") +
-          over.rmsMovingPixels.toFixed(2) +
-          " moving-slide pixels.",
-      );
-    }
-    $("residual").textContent =
-      summary.join(" ") + " Inspect shared tissue structures across the crop.";
-    $("comparison").showModal();
-    status("Alignment preview ready.");
-  } finally {
-    app.preparing = false;
-    render();
-  }
-}
 let pollTimer;
+function updateActivity() {
+  const s = app.runState,
+    running = s?.status === "running";
+  const review = s?.jobs?.filter((j) => j.review?.length).length;
+  const text =
+    app.runMessage ||
+    (running
+      ? (s.name ? s.name + " · " : "") + s.label
+      : s?.status === "complete"
+        ? "Experiment complete" +
+          (review ? " · " + review + " section(s) need review" : "")
+        : s?.status === "partial"
+          ? s.label
+          : s?.status === "failed"
+            ? "Run failed · " + s.error
+            : "");
+  $("runActivity").hidden = !text;
+  const runningJob = running && s.jobs?.find((j) => j.status === "running");
+  markJob($("globalRunLabel"), runningJob && reportJob(runningJob));
+  $("globalRunLabel").textContent = text;
+  $("runPercent").hidden = !running || !!app.runMessage;
+  $("runPercent").textContent = running
+    ? Math.round(s.progress * 100) + "%"
+    : "";
+  $("globalProgress").hidden = !running && !app.submitting;
+  if (running && !app.runMessage) $("globalProgress").value = s.progress;
+  else $("globalProgress").removeAttribute("value");
+  $("previewActivity").hidden = !app.previewMessage;
+  markJob($("globalPreviewLabel"), app.previewMessage && app.previewJob);
+  $("globalPreviewLabel").textContent = app.previewMessage
+    ? (app.previewJob?.name ? app.previewJob.name + " · " : "") +
+      app.previewMessage
+    : "";
+  $("previewProgress").hidden = !app.preparing;
+  $("viewReadyPreview").hidden = !app.previewAvailable;
+  $("analysisActivity").hidden = !text && !app.previewMessage;
+}
+$("viewReadyPreview").onclick = openReadyPreview;
+let pollId = 0;
 async function poll() {
   clearTimeout(pollTimer);
+  const id = ++pollId;
   const session = app.token;
   if (!session) return;
   let result;
   try {
     result = await request("/api/status");
   } catch {
-    if (session === app.token) {
+    if (session === app.token && id === pollId) {
       $("jobStatus").textContent =
         "Reconnecting to the workstation for export status…";
       pollTimer = setTimeout(poll, 3000);
+      app.runMessage = "Reconnecting to the workstation…";
+      updateActivity();
     }
     return;
   }
-  if (session !== app.token) return;
+  if (session !== app.token || id !== pollId) return;
+  const changed = JSON.stringify(result) !== JSON.stringify(app.runState);
+  if (!app.submitting) app.runMessage = "";
   app.runState = result;
-  app.running = result.status === "running";
+  app.running = app.submitting || result.status === "running";
+  updateActivity();
+  pollTimer = setTimeout(poll, app.running ? 1400 : 5000);
+  if (!changed) return;
   $("jobProgress").hidden = !app.running;
-  if (app.running) {
+  if (result.status === "running") {
     $("jobProgress").value = result.progress;
     $("jobStatus").textContent =
       result.label + " · " + Math.round(result.progress * 100) + "%";
-    pollTimer = setTimeout(poll, 1400);
   } else if (result.status === "complete")
     $("jobStatus").textContent = "Saved to " + result.folder;
   else if (result.status === "partial")
@@ -1382,13 +1624,37 @@ async function poll() {
   render();
 }
 async function run() {
+  if (
+    !app.curationLabels &&
+    sectionJobs()
+      .filter((r) => r.enabled)
+      .some((r) =>
+        [r.reference, ...activeTargets(r).map(([id]) => id)].some((id) => {
+          const slide = app.slides.get(id);
+          return slide.displayName || slide.channelAliases;
+        }),
+      )
+  ) {
+    const message =
+      "Save the experiment and reopen it in an updated workstation to export your image and channel names.";
+    $("jobStatus").textContent = message;
+    throw Error(message);
+  }
   app.running = true;
+  app.submitting = true;
+  app.runMessage = "Checking queued sections…";
+  updateActivity();
   render();
   try {
     await request("/api/run", experimentDocument());
+    app.submitting = false;
+    app.runMessage = "";
     await poll();
   } catch (error) {
     app.running = false;
+    app.submitting = false;
+    app.runMessage = "Could not start the queue · " + error.message;
+    updateActivity();
     $("jobStatus").textContent = "Could not start the queue. " + error.message;
     render();
     throw error;
@@ -1398,19 +1664,6 @@ for (const side of ["reference", "moving"]) panes[side] = buildPane(side);
 $("mergeChannels").onchange = () => {
   current.mergeChannels = $("mergeChannels").checked;
   dirty();
-};
-$("regionList").onchange = () => {
-  current = regions[Number($("regionList").value)];
-  updateSlides();
-};
-$("removeRegion").onclick = () => removeSection(current);
-$("renameRegion").onclick = () => {
-  const name = window.prompt("Region name", current.name)?.trim();
-  if (name) {
-    current.name = name;
-    current.configured = true;
-    dirty();
-  }
 };
 $("boundsForm").onsubmit = (event) => {
   event.preventDefault();
@@ -1422,109 +1675,18 @@ $("boundsForm").onsubmit = (event) => {
   else $("boundsDialog").close();
 };
 $("cancelBox").onclick = () => $("boundsDialog").close();
-$("excludeMoving").onclick = () => {
-  if (
-    target().points.length &&
-    !window.confirm(
-      "Remove this moving box and its matches from " + current.name + "?",
-    )
-  )
-    return;
-  current.targets.set(current.moving, blankTarget());
-  current.selected = null;
-  $("boundsDialog").close();
-  dirty();
-  panes.moving.viewer.viewport.goHome();
-};
-$("wholeBox").onclick = () => fillBounds(fullBox(getSlide(boundsSide)));
+$("wholeBox").onclick = () => fillBounds(fullBox(editorSlide(boundsSide)));
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape") {
-    for (const p of Object.values(panes)) cancelDrawing(p);
+    for (const p of Object.values(panes)) {
+      cancelDrawing(p);
+      cancelPointDrag(p);
+    }
     render();
   }
 });
 initWorkflow();
 updateSlides();
-let importing = false;
-$("addSlides").onclick = () => {
-  $("importChoices").hidden = !app.canImport;
-  if (!importing)
-    $("importStatus").textContent = app.canImport
-      ? ""
-      : "Start the updated workstation launcher to open scanner files. For offline use, choose Open overview JSON.";
-  $("importDialog").showModal();
-};
-$("closeImport").onclick = () => $("importDialog").close();
-async function addSlides(mode) {
-  if (!app.canImport || importing) return;
-  const paths = $("sourcePaths")
-    .value.split(/\r?\n/)
-    .map((p) => p.trim().replace(/^"(.*)"$/, "$1"))
-    .filter(Boolean);
-  if (mode === "paths" && !paths.length) {
-    $("importStatus").textContent = "Enter a workstation file or folder path.";
-    return;
-  }
-  const session = app.token;
-  importing = true;
-  const buttons = ["chooseFiles", "chooseFolder", "addPaths"].map($);
-  buttons.forEach((b) => (b.disabled = true));
-  $("importStatus").textContent =
-    mode === "paths"
-      ? "Reading slide metadata…"
-      : "Choose slides on the workstation…";
-  try {
-    const result = await request(
-      "/api/add-slides",
-      mode === "paths" ? { mode, paths } : { mode },
-    );
-    if (session !== app.token) return;
-    const chosen = result.slides;
-    Object.assign(app.locations, result.locations);
-    const pristine =
-      regions.length === 1 &&
-      !current.referenceBox &&
-      !current.landmarks.length &&
-      !activeTargets().length &&
-      !app.dirty;
-    const previous = [...app.imported];
-    for (const slide of chosen) {
-      app.slides.set(slide.id, slide);
-      app.imported.add(slide.id);
-    }
-    if (chosen.length && pristine && previous.length < 2) {
-      if (previous.length !== 1) current.reference = chosen[0].id;
-      else current.reference = previous[0];
-      current.targets.clear();
-      chooseMoving(
-        chosen.find((s) => s.id !== current.reference)?.id ??
-          [...app.imported].find((id) => id !== current.reference) ??
-          null,
-      );
-    } else if (chosen.length && !current.moving) {
-      chooseMoving(chosen.find((s) => s.id !== current.reference)?.id ?? null);
-    }
-    updateSlides(true);
-    const message = [
-      chosen.length ? chosen.length + " slide(s) ready to select." : "",
-      ...result.warnings,
-    ]
-      .filter(Boolean)
-      .join("\n");
-    $("importStatus").textContent = message;
-    if (message) status(message);
-    if (chosen.length) $("sourcePaths").value = "";
-    if (!result.warnings.length) $("importDialog").close();
-  } catch (error) {
-    $("importStatus").textContent = error.message;
-  } finally {
-    importing = false;
-    buttons.forEach((b) => (b.disabled = false));
-  }
-}
-$("chooseFiles").onclick = () => addSlides("files");
-$("chooseFolder").onclick = () => addSlides("folder");
-$("addPaths").onclick = () => addSlides("paths");
 $("openWorkspace").onclick = () => $("workspaceFile").click();
 $("loadJob").onclick = () => $("jobFile").click();
 for (const [input, load] of [
@@ -1539,22 +1701,27 @@ for (const [input, load] of [
 }
 $("saveJob").onclick = saveJob;
 $("transform").onchange = () => {
-  target().transform = $("transform").value;
+  updateProtocol(current, target().protocolId, {
+    transform: $("transform").value,
+  });
   dirty();
 };
 $("interpolation").onchange = () => {
-  target().interpolation = $("interpolation").value;
+  updateProtocol(current, target().protocolId, {
+    interpolation: $("interpolation").value,
+  });
   dirty();
 };
 $("newPoint").onclick = () => {
+  if (!usesEditorLandmarks()) return;
   current.selected = null;
+  current.pointAction = "new";
   render();
 };
-$("removeMatch").onclick = () => {
-  target().points = target().points.filter((p) => p.id !== current.selected);
-  dirty();
-};
+$("removeMatch").onclick = () => removeObservation("moving");
 $("deletePoint").onclick = () => {
+  if (!usesEditorLandmarks() || current.selected === null || selectionLocked())
+    return;
   const id = current.selected;
   const count = [...current.targets.values()].filter((t) =>
     t.points.some((p) => p.id === id),
@@ -1570,11 +1737,12 @@ $("deletePoint").onclick = () => {
   for (const t of current.targets.values())
     t.points = t.points.filter((p) => p.id !== id);
   current.selected = null;
+  current.pointAction = null;
   dirty();
 };
 $("preview").onclick = guard(showPreview);
 $("run").onclick = guard(run);
-$("closePreview").onclick = () => $("comparison").close();
+$("previewScope").onchange = $("previewStage").onchange = renderPreviewPage;
 $("opacity").oninput = () => {
   $("overlay").style.opacity = $("opacity").value / 100;
   $("opacityText").value = $("opacity").value + "%";

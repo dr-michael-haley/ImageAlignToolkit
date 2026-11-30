@@ -19,8 +19,8 @@ from PIL import Image
 
 from display import histogram, render_layers
 from experiment import EXPERIMENT, ExperimentRun
-from project import BATCH, JOB, REGION_JOB, Project, publish_path
-from readers import mirax_filters
+from project import BATCH, JOB, REGION_JOB, Project, discover_inputs, publish_path
+from readers import OmeTiff, mirax_filters
 from register import aligned_overview, render_display
 from registration import fit
 
@@ -95,6 +95,65 @@ class TransformTests(unittest.TestCase):
 
 
 class PyramidTests(unittest.TestCase):
+    def test_recursive_and_scanner_folder_scopes(self):
+        root = Path(self.tmp.name) / "collection"
+        names = [
+            "Slide.MRXS",
+            "Slide/thumbnail.jpg",
+            "Slide/data/tile.tif",
+            "scan.VSI",
+            "_scan_/stack/preview.png",
+            "overview.PNG",
+            "any/round 7/Slide.mrxs",
+            "any/round 7/Slide/preview.tif",
+            "any/round 7/sample.ome.tiff",
+            "other/sample.ome.tiff",
+            "other/notes.txt",
+            ".study/section.jpeg",
+        ]
+        for name in names:
+            file = root / name
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.touch()
+
+        def found(inputs, scope):
+            paths, warnings = discover_inputs(inputs, scope=scope)
+            self.assertEqual(warnings, [])
+            return {p.relative_to(root).as_posix() for p in paths}
+
+        self.assertEqual(found([root], "scanner"), {"Slide.MRXS", "scan.VSI"})
+        self.assertEqual(found([root / "Slide"], "scanner"), {"Slide.MRXS"})
+        self.assertEqual(found([root / "_scan_"], "tree"), {"scan.VSI"})
+        self.assertEqual(found([root / "any"], "scanner"), set())
+        self.assertEqual(
+            found([root, root / "any", root / "Slide.MRXS"], "tree"),
+            {
+                "Slide.MRXS",
+                "scan.VSI",
+                "overview.PNG",
+                ".study/section.jpeg",
+                "any/round 7/Slide.mrxs",
+                "any/round 7/sample.ome.tiff",
+                "other/sample.ome.tiff",
+            },
+        )
+
+    def test_import_review_lists_markers_without_opening_images(self):
+        folder = Path(self.tmp.name) / "unindexed"
+        companion = folder / "scan"
+        companion.mkdir(parents=True)
+        marker = folder / "scan.mrxs"
+        marker.touch()
+        (companion / "internal.tif").touch()
+        with patch(
+            "project.series_count",
+            side_effect=AssertionError("opened during discovery"),
+        ):
+            paths, warnings = discover_inputs([folder, marker])
+        self.assertEqual(warnings, [])
+        self.assertEqual(paths, {marker.resolve(): folder.resolve()})
+        self.assertNotIn(marker.resolve(), self.project.by_file)
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -189,6 +248,151 @@ class PyramidTests(unittest.TestCase):
             self.project.execute(self.job, self.output)
         self.assertEqual(list(self.output.iterdir()), [])
 
+    def test_native_matching_levels_and_sparse_calibrated_output(self):
+        root = Path(self.tmp.name)
+        yy, xx = np.mgrid[:96, :128]
+        planes = [
+            np.uint16((xx + yy)[::s, ::s] + 1000 * i)
+            for i, s in enumerate((1, 2, 4, 8))
+        ]
+        slides = []
+        for name in ("A", "B"):
+            path = root / (name + ".ome.tif")
+            with tifffile.TiffWriter(path, ome=True) as w:
+                w.write(
+                    planes[0],
+                    subifds=3,
+                    metadata={"axes": "YX", "PhysicalSizeX": 0.4, "PhysicalSizeY": 0.6},
+                )
+                for plane in planes[1:]:
+                    w.write(plane, subfiletype=1)
+            keys, warnings = self.project.add_inputs([path])
+            self.assertFalse(warnings)
+            slides.append(self.project.slides[keys[0]])
+        self.assertEqual(slides[0]["levels"], [[128, 96], [64, 48], [32, 24], [16, 12]])
+        box = [8, 8, 96, 64]
+        target = dict(
+            self.job["targets"][0],
+            slide=slides[1],
+            box=box,
+            referenceLevel=2,
+            movingLevel=1,
+            interpolation="linear",
+            points=self.job["landmarks"],
+        )
+        job = dict(
+            self.job,
+            schema=REGION_JOB,
+            reference=slides[0],
+            referenceBox=box,
+            targets=[target],
+            mergeChannels=True,
+            outputLevels=[2],
+        )
+        calls = []
+        native = OmeTiff.read_native
+
+        def read(src, level, rect, c):
+            calls.append(level)
+            return native(src, level, rect, c)
+
+        with patch.object(OmeTiff, "read_native", read):
+            dest = self.project.execute(job, self.output)
+        self.assertEqual(set(calls), {2})
+        expected = planes[2][2:18, 2:26]
+        for path in dest.glob("*.tif*"):
+            with tifffile.TiffFile(path) as t:
+                self.assertFalse(t.pages[0].subifds)
+                series = t.series[0]
+                self.assertEqual(len(series.levels), 1)
+                for plane in series.asarray().reshape(-1, 16, 24):
+                    np.testing.assert_array_equal(plane, expected)
+                pixels = ElementTree.fromstring(t.ome_metadata).find(".//{*}Pixels")
+                self.assertAlmostEqual(float(pixels.get("PhysicalSizeX")), 1.6)
+                self.assertAlmostEqual(float(pixels.get("PhysicalSizeY")), 2.4)
+        dest = self.project.execute(dict(job, outputLevels=[0]), self.output)
+        full = tifffile.imread(dest / "merged.ome.tiff")
+        np.testing.assert_array_equal(full[0], planes[0][8:72, 8:104])
+        np.testing.assert_array_equal(full[1], full[0])
+        dest = self.project.execute(dict(job, outputLevels=[3, 1]), self.output)
+        with tifffile.TiffFile(dest / "merged.ome.tiff") as t:
+            self.assertEqual(
+                [a.shape for a in t.series[0].levels], [(2, 32, 48), (2, 8, 12)]
+            )
+            np.testing.assert_array_equal(
+                t.series[0].levels[1].asarray()[1], planes[3][1:9, 1:13]
+            )
+            num, den = t.series[0].levels[1].pages[0].tags["XResolution"].value
+            self.assertAlmostEqual(num / den, 10000 / 3.2)
+        with (
+            patch.object(OmeTiff, "read_native", read),
+            patch("automatic.worker_python", return_value=Path(sys.executable)),
+            patch(
+                "automatic.call_worker",
+                return_value={"overviewMatrix": [[1, 0, 0], [0, 1, 0]]},
+            ) as worker,
+        ):
+            calls.clear()
+            auto = dict(job, targets=[dict(target, method="valis-auto")])
+            _, plans = self.project.validate(auto)
+            self.assertEqual(calls, [2, 1])
+            self.assertEqual(
+                [a.shape for a in worker.call_args.args], [(16, 24), (32, 48), (32, 48)]
+            )
+            p = np.array([[0.0, 0.0], [17.0, 12.0]])
+            np.testing.assert_allclose(plans[0][2](p), (p + 0.5) * 0.5 - 0.5)
+            self.project.validate(
+                dict(auto, targets=[dict(auto["targets"][0], movingLevel=2)])
+            )
+            self.assertEqual(worker.call_count, 2)
+
+    def test_flat_microscope_inputs_and_reduced_only_outputs(self):
+        root = Path(self.tmp.name)
+        a = (np.indices((64, 96)).sum(axis=0) % 2 * 1000).astype(np.uint16)
+        png, tif = root / "scope.png", root / "labels.tif"
+        Image.fromarray(a).save(png)
+        tifffile.imwrite(tif, a, resolution=(20000, 10000), resolutionunit="CENTIMETER")
+        rgb = root / "brightfield.jpg"
+        Image.new("RGB", (96, 64), "red").save(rgb)
+        keys, warnings = self.project.add_inputs([png, tif, rgb])
+        self.assertFalse(warnings)
+        fixed, labels, bright = [self.project.slides[k] for k in keys]
+        self.assertTrue(bright["rgb"])
+        self.assertEqual(fixed["levels"], [[96, 64]])
+        self.assertEqual(fixed["dtype"], "uint16")
+        self.assertEqual(labels["mpp"], [0.5, 1.0])
+        box = [0, 0, 96, 64]
+        target = dict(
+            self.job["targets"][0], slide=labels, box=box, points=self.job["landmarks"]
+        )
+        job = dict(
+            self.job,
+            schema=REGION_JOB,
+            reference=fixed,
+            referenceBox=box,
+            targets=[target],
+            outputLevels=[3],
+            mergeChannels=True,
+        )
+        dest = self.project.execute(job, self.output)
+        with tifffile.TiffFile(dest / "merged.ome.tiff") as t:
+            pixels = t.asarray()
+            self.assertEqual(pixels.shape, (2, 8, 12))
+            self.assertEqual(pixels.dtype, np.uint16)
+            np.testing.assert_array_equal(pixels[0], 500)
+            self.assertTrue(set(np.unique(pixels[1])) <= {0, 1000})
+        for value in ([], [0, 0], [8], [True], "auto"):
+            with (
+                self.subTest(value=value),
+                self.assertRaisesRegex(ValueError, "output resolution"),
+            ):
+                self.project.plan_exports(dict(job, outputLevels=value), preflight=True)
+        for side in ("referenceLevel", "movingLevel"):
+            with self.assertRaisesRegex(ValueError, "source level"):
+                self.project.plan_exports(
+                    dict(job, targets=[dict(target, **{side: 1})]), preflight=True
+                )
+
     def test_publication_retries_transient_windows_locks(self):
         busy = PermissionError("Temporary sharing lock")
         busy.winerror = 5
@@ -206,6 +410,46 @@ class PyramidTests(unittest.TestCase):
         ):
             publish_path("run.tmp", "run.json", replace=True)
         sleep.assert_not_called()
+
+    def test_experiment_names_in_component_and_merged_ome(self):
+        box = [10, 18, 25, 25]
+        source = self.job["reference"]
+        reference = dict(
+            source, displayName="Section A", channelAliases=["Nuclei", None]
+        )
+        job = dict(
+            self.job,
+            schema=REGION_JOB,
+            name="Experiment",
+            reference=reference,
+            referenceBox=box,
+            mergeChannels=True,
+            outputLevels=[0],
+            targets=[dict(self.job["targets"][0], box=box)],
+        )
+        dest = self.project.execute(job, self.output)
+        with tifffile.TiffFile(dest / "reference.ome.tif") as f:
+            image = ElementTree.fromstring(f.ome_metadata).find("{*}Image")
+            self.assertEqual(image.get("Name"), "Section A")
+            self.assertEqual(
+                [c.get("Name") for c in image.findall(".//{*}Channel")],
+                ["Nuclei", "CD3"],
+            )
+        with tifffile.TiffFile(dest / "merged.ome.tiff") as f:
+            names = [
+                c.get("Name")
+                for c in ElementTree.fromstring(f.ome_metadata).findall(".//{*}Channel")
+            ]
+            self.assertEqual(names[:2], ["01 Section A · Nuclei", "01 Section A · CD3"])
+        merged = json.loads((dest / "results.json").read_text())[-1]
+        self.assertEqual(merged["channels"][0]["sourceName"], "DAPI")
+        self.assertEqual(self.project.slides[source["id"]], source)
+        self.assertNotIn("displayName", source)
+        self.assertEqual(source["channels"], ["DAPI", "CD3"])
+        with self.assertRaisesRegex(ValueError, "per source channel"):
+            self.project.validate(
+                dict(job, reference=dict(reference, channelAliases=["wrong length"]))
+            )
 
     def test_merged_crop_includes_every_source_and_pyramid_level(self):
         external = Path(self.tmp.name) / "external"
@@ -529,6 +773,7 @@ class PyramidTests(unittest.TestCase):
             schema=REGION_JOB,
             id="a",
             name="Section A",
+            colour="#70c6eb",
             referenceBox=box,
             subfolder="H&E section",
             mergeChannels=True,
@@ -556,6 +801,7 @@ class PyramidTests(unittest.TestCase):
             result = run.execute()
         self.assertEqual(result, json.loads((run.folder / "run.json").read_text()))
         self.assertEqual(result["status"], "partial")
+        self.assertEqual(result["jobs"][0]["colour"], first["colour"])
         self.assertEqual(
             [r["status"] for r in result["jobs"]],
             ["complete", "held", "failed", "complete"],

@@ -1,0 +1,574 @@
+/* Shared registration plan for protocol settings, the landmark editor and preview. */
+.stage-layout {
+  display: grid;
+  grid-template-columns: minmax(320px, 0.84fr) minmax(0, 1.45fr);
+  gap: 16px;
+  align-items: start;
+}
+#step-registration,
+#step-preview {
+  max-width: 1600px;
+}
+.stage-plan {
+  min-width: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: inherit;
+}
+.stage-plan-header,
+.protocol-title,
+.plan-list-heading,
+.plan-round-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.stage-plan-header {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.stage-plan-header h2,
+.protocol-title h2 {
+  margin: 0;
+  font-size: 17px;
+}
+.plan-toggle,
+.plan-selection {
+  display: none;
+}
+.plan-job-select {
+  flex: 1;
+  min-width: 0;
+  max-width: 100%;
+}
+.plan-job-select:disabled,
+#pairProtocol:disabled {
+  opacity: 1;
+  appearance: none;
+  color: inherit;
+  border-color: transparent;
+  background: transparent;
+  font-weight: 600;
+}
+.stage-plan-body {
+  padding: 4px 16px 12px;
+}
+.plan-reference,
+.plan-rounds button[data-plan-round] {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  align-items: start;
+  gap: 11px;
+}
+.plan-reference {
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--ink);
+}
+.plan-reference > div:last-child,
+.plan-round-info {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.plan-reference strong,
+.plan-round-info strong {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+.plan-reference small,
+.plan-round-meta,
+.plan-detail,
+.plan-stage-list,
+.plan-fit {
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.plan-reference small,
+.plan-round-meta,
+.plan-detail {
+  color: var(--muted);
+}
+.stage-plan .thumb {
+  width: 52px;
+  height: 42px;
+}
+.plan-list-heading {
+  margin: 17px 0 8px;
+  justify-content: space-between;
+  font-size: 14px;
+}
+.plan-list-heading small {
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 12px;
+}
+.plan-rounds,
+.plan-links-summary ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.plan-rounds {
+  max-height: clamp(230px, 48vh, 580px);
+  overflow-y: auto;
+}
+.plan-rounds > li {
+  padding: 5px 0;
+  border-top: 1px solid var(--line);
+}
+.plan-rounds button[data-plan-round] {
+  width: 100%;
+  text-align: left;
+  padding: 9px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: inherit;
+}
+.plan-rounds button[aria-pressed="true"] {
+  border-color: #5e8379;
+  background: #20332f;
+}
+.plan-rounds button[data-plan-round]:hover {
+  background: #253734;
+}
+.plan-rounds button:focus-visible {
+  outline-offset: -3px;
+}
+.protocol-label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--protocol-colour);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.protocol-label::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--protocol-colour);
+  align-self: center;
+}
+.plan-stage-list {
+  color: #d6e2df;
+}
+.plan-fit {
+  color: var(--mint);
+}
+.plan-links-summary,
+.pair-settings-summary {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 2px 0 2px 14px;
+}
+.plan-links-summary summary,
+.pair-settings-summary summary {
+  width: fit-content;
+  padding: 4px 2px;
+  cursor: pointer;
+}
+.plan-links-summary .tool-icon {
+  height: 12px;
+  width: 12px;
+  margin: 0 4px 0 2px;
+}
+.plan-links-summary ul,
+.pair-settings-summary dl {
+  padding: 3px 0 5px 12px;
+  border-inline-start: 1px solid var(--line);
+  margin: 1px 0 5px 8px;
+}
+.plan-links-summary li,
+.pair-settings-summary dd {
+  overflow-wrap: anywhere;
+}
+.pair-settings-summary dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 10px;
+}
+.pair-settings-summary dd {
+  margin: 0;
+  color: #d6e2df;
+}
+.stage-plan-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  border-top: 1px solid var(--line);
+  padding: 9px 14px;
+}
+.stage-plan-footer button {
+  font-size: 12px;
+}
+.empty-plan {
+  color: var(--muted);
+  font-size: 13px;
+  padding: 10px 0;
+}
+.protocol-title {
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+#protocolEditor {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--panel);
+}
+#protocolEditor > .settings-section {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+#protocolEditor > .settings-section + .settings-section {
+  border-top: 1px solid var(--line);
+}
+.protocol-actions,
+.protocol-management {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.protocol-management {
+  gap: 0 18px;
+}
+.protocol-management details[open] {
+  flex-basis: 100%;
+}
+.registration-settings .protocol-title h2 {
+  margin: 0;
+}
+.protocol-title button {
+  font-size: 13px;
+}
+#applyAllProtocols:disabled {
+  opacity: 1;
+  background: transparent;
+  color: var(--muted);
+  border-color: transparent;
+}
+#protocolAssignment {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 5px 10px;
+  align-items: center;
+  margin-bottom: 9px;
+  padding: 10px 12px;
+  background: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+#protocolAssignment label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+#protocolAssignment label::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  flex: none;
+  border-radius: 3px;
+  background: var(--protocol-colour);
+}
+#protocolAssignment #pairProtocol {
+  color: var(--protocol-colour);
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+}
+#protocolScope,
+.protocol-includes {
+  grid-column: 1/-1;
+  margin: 0;
+}
+#protocolScope {
+  color: inherit;
+}
+.registration-settings .level-warning,
+.output-sharing .level-warning {
+  color: var(--amber);
+}
+.output-sharing {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+#levelFallback summary {
+  cursor: pointer;
+}
+#levelFallback ul {
+  margin: 5px 0 0;
+  padding-left: 20px;
+  max-height: 10rem;
+  overflow: auto;
+}
+.registration-settings .method-label {
+  display: block;
+  margin: 0 0 4px;
+}
+.protocol-options {
+  margin: 0 0 12px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.protocol-options summary {
+  width: fit-content;
+  cursor: pointer;
+}
+.protocol-options label {
+  max-width: 30em;
+  padding: 7px 0;
+}
+#unusedProtocols {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#registrationMethod {
+  width: 100%;
+}
+#pairProtocol {
+  min-width: 0;
+  justify-self: start;
+}
+@media (max-width: 1100px) {
+  .workflow-tabs {
+    display: none;
+  }
+  #stepPicker {
+    display: block;
+  }
+}
+@media (max-width: 790px) {
+  .stage-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .plan-toggle {
+    display: block;
+    margin-left: auto;
+  }
+  .plan-selection {
+    display: block;
+    flex: 1 0 100%;
+    overflow-wrap: anywhere;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .stage-plan:not(.mobile-expanded) .stage-plan-contents {
+    display: none;
+  }
+  .stage-plan:not(.mobile-expanded) .stage-plan-header {
+    border-bottom: 0;
+  }
+}
+/* Job navigation stays accessible even when the pair list is collapsed. */
+.job-navigator {
+  --job-colour: var(--mint);
+  display: grid;
+  grid-template-columns: auto minmax(5rem, 1fr) 36px 36px;
+  align-items: center;
+  gap: 4px;
+  width: min(100%, 430px);
+  min-width: 0;
+  padding: 4px 5px 4px 4px;
+  background: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.job-colour-tab {
+  display: grid;
+  align-content: center;
+  gap: 1px;
+  min-width: 50px;
+  min-height: 42px;
+  padding: 3px 8px;
+  border-radius: 2px;
+  background: var(--job-colour);
+  color: #102126;
+}
+.job-colour-tab label {
+  color: inherit;
+  line-height: 1.05;
+  font-size: 12px;
+  font-weight: 600;
+  margin: 0;
+}
+.job-colour-tab strong {
+  font-size: 14px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.job-navigator .plan-job-select,
+.job-navigator #builderJob {
+  margin: 0;
+  width: 100%;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 650;
+  min-height: 38px;
+  text-overflow: ellipsis;
+  border-color: transparent;
+  background-color: transparent;
+}
+.job-navigator button {
+  padding: 5px;
+  min-height: 36px;
+  display: grid;
+  place-items: center;
+}
+.previous-job svg {
+  transform: rotate(180deg);
+}
+.stage-plan .job-navigator {
+  width: calc(100% - 24px);
+  margin: 10px 12px;
+}
+#slidesJobNav {
+  margin: 0 0 10px;
+}
+#step-queue .page-tools,
+#step-output .page-tools {
+  flex-wrap: wrap;
+}
+#step-queue .page-tools {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--ink);
+  padding: 4px 0;
+}
+#queueList .current-job {
+  border-color: var(--job-colour, var(--mint));
+}
+#queueList .queue-job {
+  scroll-margin-top: 70px;
+}
+#setupContext {
+  padding-left: 0;
+}
+#applyJobProtocol {
+  grid-column: 1/-1;
+  justify-self: start;
+}
+#shareProtocol fieldset {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  min-width: 0;
+}
+#shareJobChoices {
+  max-height: 12rem;
+  overflow-y: auto;
+}
+#shareJobChoices label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  margin: 0;
+  max-width: none;
+}
+#shareJobChoices input {
+  accent-color: var(--mint);
+}
+#shareJobApply {
+  margin-top: 8px;
+}
+.workflow-guide {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+  margin: 0 0 12px;
+  padding: 9px 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.workflow-guide strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.workflow-guide strong::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  background: currentColor;
+  border-radius: 50%;
+  flex: none;
+}
+.workflow-guide.ready strong,
+.pair-check.ready {
+  color: var(--mint);
+}
+.workflow-guide.review strong,
+.pair-check.pending {
+  color: var(--amber);
+}
+.workflow-guide.stop strong,
+.pair-check.stop {
+  color: #f1ad9c;
+}
+.workflow-guide > span {
+  color: var(--muted);
+}
+.guide-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.guide-actions:empty {
+  display: none;
+}
+.guide-actions button {
+  font-size: 12px;
+  min-height: 29px;
+  padding: 3px 8px;
+}
+.stage-plan .workflow-guide {
+  margin: 0 12px 8px;
+  gap: 4px 9px;
+  background: var(--ink);
+}
+.pair-check {
+  font-size: 12px;
+  line-height: 1.35;
+  font-weight: 550;
+}
+@media (max-width: 550px) {
+  #protocolAssignment {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #jobsJobNav {
+    width: 100%;
+  }
+  .stage-plan .job-navigator {
+    margin: 6px 10px 8px;
+    width: calc(100% - 20px);
+  }
+  .job-navigator {
+    grid-template-columns: auto minmax(0, 1fr) 36px 36px;
+  }
+  #step-queue .page-tools {
+    position: static;
+  }
+}

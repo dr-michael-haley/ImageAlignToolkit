@@ -11,7 +11,12 @@ from threading import Lock
 import numpy as np
 from scipy.ndimage import map_coordinates
 
-from readers import CroppedSlide, contrast_window, display_image, fit_size
+from readers import (
+    contrast_window,
+    crop_level_size,
+    display_image,
+    fit_size,
+)
 from registration import diagnostics, fit
 
 ROOT = Path(__file__).resolve().parent
@@ -45,15 +50,39 @@ def channel_for(slide, chosen):
     return channel
 
 
-def overview_scale(slide):
-    full = np.array([slide["width"], slide["height"]])
-    return np.array(fit_size(*full, OVERVIEW_LIMIT)) / full
+def matching_budget():
+    try:
+        megapixels = int(os.environ.get("IMAGE_ALIGN_TOOLKIT_MATCH_MEGAPIXELS", "16"))
+        if megapixels <= 0:
+            raise ValueError
+    except ValueError as error:
+        raise ValueError(
+            "Set IMAGE_ALIGN_TOOLKIT_MATCH_MEGAPIXELS to a positive integer"
+        ) from error
+    return megapixels * 1_000_000
+
+
+def matching_size(slide):
+    level = slide.get("matchLevel")
+    if level is None:
+        return fit_size(slide["width"], slide["height"], OVERVIEW_LIMIT)
+    size = crop_level_size(slide, level)
+    if size[0] * size[1] > matching_budget():
+        raise ValueError(
+            f"{slide['title']} exceeds the workstation matching limit at level {level}. Choose a coarser level, Auto or a smaller box, or increase IMAGE_ALIGN_TOOLKIT_MATCH_MEGAPIXELS on the workstation."
+        )
+    return size
 
 
 def matching_image(project, slide, channel):
     with project.locks[slide["id"]]:
-        crop = CroppedSlide(project.reader(slide["id"]), slide["box"])
-        raw = crop.overview(None if slide["rgb"] else channel, OVERVIEW_LIMIT)
+        raw = project.reader(slide["id"]).read_detail(
+            slide["box"],
+            matching_size(slide),
+            None if slide["rgb"] else channel,
+            slide.get("matchLevel"),
+            exact=True,
+        )
     image = display_image(raw, contrast_window(raw))
     # Brightfield absorbance and fluorescence both put tissue above background.
     return 255 - np.asarray(image.convert("L")) if slide["rgb"] else np.asarray(image)
@@ -110,14 +139,29 @@ class CropMatcher:
         self.fits = OrderedDict()
         self.lock = Lock()
 
-    def register(self, project, reference, moving, target, pairs, preflight):
+    def register(
+        self, project, reference, moving, target, pairs, preflight, *, phase_only=False
+    ):
         guided = target["method"] == "valis-refine"
         base = fit(target["transform"], pairs, reference, moving) if guided else None
         channels = [
             channel_for(s, target.get(k))
             for s, k in ((reference, "referenceChannel"), (moving, "movingChannel"))
         ]
-        if not worker_python().is_file():
+        scales = [
+            np.asarray(matching_size(s)) / [s["width"], s["height"]]
+            for s in (reference, moving)
+        ]
+        levels = [s.get("matchLevel") for s in (reference, moving)]
+        cyclic = target["method"] == "spatiomic"
+        if cyclic:
+            try:
+                from cyclic_matching import match, project_points
+            except ImportError as error:
+                raise ValueError(
+                    "Install the workstation requirements for spatiomic matching (OpenCV and scikit-image)."
+                ) from error
+        elif not worker_python().is_file():
             raise ValueError(
                 "Set up the optional VALIS worker on this workstation (see README.md)"
             )
@@ -130,16 +174,27 @@ class CropMatcher:
                 moving["id"],
                 moving["box"],
                 channels,
+                levels,
                 target["method"],
+                phase_only,
                 target["transform"] if guided else None,
                 pairs if guided else None,
             ],
             sort_keys=True,
         )
-        ref_scale, mov_scale = overview_scale(reference), overview_scale(moving)
+        ref_scale, mov_scale = scales
         # Reuse the exact fit from preview for export, and bound simultaneous worker memory.
         with self.lock:
-            if key not in self.fits:
+            if key not in self.fits and cyclic:
+                self.fits[key] = match(
+                    project,
+                    (reference, moving),
+                    channels,
+                    [matching_size(s) for s in (reference, moving)],
+                    matching_budget(),
+                    phase_only=phase_only,
+                )
+            elif key not in self.fits:
                 fixed = matching_image(project, reference, channels[0])
                 source = matching_image(project, moving, channels[1])
                 mask = np.full(source.shape, 255, np.uint8)
@@ -148,10 +203,20 @@ class CropMatcher:
                         source, fixed.shape, base, ref_scale, mov_scale
                     )
                 self.fits[key] = call_worker(fixed, source, mask)
-                if len(self.fits) > 128:
-                    self.fits.popitem(last=False)
+            if len(self.fits) > 128:
+                self.fits.popitem(last=False)
             self.fits.move_to_end(key)
             result = self.fits[key]
+        if cyclic:
+            inverse = np.linalg.inv(result["movingToFixedCropMatrix"])
+
+            def mapping(points):
+                return project_points(inverse, points)
+
+            stats = dict(result, method=target["method"], matchingChannels=channels)
+            if pairs:
+                stats.update(diagnostics(mapping, pairs))
+            return mapping, stats
         matrix = np.array(result["overviewMatrix"], dtype=float)
         output_scale = ref_scale if guided else mov_scale
 

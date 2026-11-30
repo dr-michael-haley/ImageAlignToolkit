@@ -72,14 +72,14 @@ function setupChannelControls(pane, slide, data, state, refresh) {
       name = document.createElement("button");
     row.className = "channel-row";
     show.type = "checkbox";
-    show.setAttribute("aria-label", "Show " + layer.name);
+    show.setAttribute("aria-label", "Show " + channelLabel(slide, i));
     show.onchange = () => {
       layer.enabled = show.checked;
       changed();
     };
     colour.className = "colour-chip";
-    colour.setAttribute("aria-label", "Colour for " + layer.name);
-    colour.title = "Colour for " + layer.name + " · " + layer.basis;
+    colour.setAttribute("aria-label", "Colour for " + channelLabel(slide, i));
+    colour.title = "Colour for " + channelLabel(slide, i) + " · " + layer.basis;
     colour.onclick = () => {
       const opening = palette.hidden || state.selected !== i;
       state.selected = i;
@@ -92,8 +92,8 @@ function setupChannelControls(pane, slide, data, state, refresh) {
         ).focus();
     };
     name.className = "channel-name";
-    name.textContent = layer.name;
-    name.title = "Adjust " + layer.name;
+    name.textContent = channelLabel(slide, i);
+    name.title = "Adjust " + channelLabel(slide, i);
     name.onclick = () => select(i);
     row.append(show, colour, name);
     return { row, show, colour, name };
@@ -249,12 +249,14 @@ function setupChannelControls(pane, slide, data, state, refresh) {
     const layer = state.layers[state.selected],
       h = histogram(),
       range = chartRange(),
-      name = state.linked ? "All RGB colours" : layer.name;
+      name = state.linked
+        ? "All RGB colours"
+        : channelLabel(slide, state.selected);
     find(".view-mode").textContent = state.linked
       ? "RGB"
       : state.mode === "composite"
         ? state.layers.filter((l) => l.enabled).length + " channels visible"
-        : layer.name;
+        : channelLabel(slide, state.selected);
     find(".rgb-option").hidden = !slide.rgb;
     find(".rgb-individual").checked = !state.linked;
     find(".channel-options").hidden = state.linked;
@@ -271,7 +273,8 @@ function setupChannelControls(pane, slide, data, state, refresh) {
       );
       name.setAttribute("aria-pressed", String(i === state.selected));
     }
-    find(".palette-name").textContent = layer.name + " colour";
+    find(".palette-name").textContent =
+      channelLabel(slide, state.selected) + " colour";
     find(".custom-colour").value = layer.colour;
     for (const b of palette.querySelectorAll(".preset"))
       b.setAttribute("aria-pressed", String(b.value === layer.colour));

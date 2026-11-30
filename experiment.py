@@ -7,7 +7,7 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
-from project import REGION_JOB, publish_path
+from project import REGION_SCHEMAS, publish_path
 
 EXPERIMENT = "pyramid-register/experiment/1"
 
@@ -43,7 +43,7 @@ class ExperimentRun:
             key = job.get("id")
             enabled = job.get("enabled", True)
             if (
-                job.get("schema") != REGION_JOB
+                job.get("schema") not in REGION_SCHEMAS
                 or not isinstance(key, str)
                 or not key
                 or key in ids
@@ -78,6 +78,12 @@ class ExperimentRun:
                 {
                     "id": key,
                     "name": job["name"],
+                    **(
+                        {"colour": job["colour"]}
+                        if isinstance(job.get("colour"), str)
+                        and re.fullmatch(r"#[0-9a-fA-F]{6}", job["colour"])
+                        else {}
+                    ),
                     "status": "queued" if enabled else "held",
                     "alignments": len(job["targets"]),
                 }
@@ -129,6 +135,15 @@ class ExperimentRun:
                     job, self.folder, progress, section_folder=subfolder
                 )
                 row.update(status="complete", folder=folder.name)
+                results_file = folder / "results.json"
+                if results_file.is_file():
+                    review = [
+                        f"{item.get('slideTitle', item['slide'])} · {item.get('reviewReason') or 'Check this fit'}"
+                        for item in json.loads(results_file.read_text(encoding="utf-8"))
+                        if item.get("needsReview")
+                    ]
+                    if review:
+                        row["review"] = review
             except Exception as error:  # noqa: BLE001 - record this section's failure and continue the queue
                 row.update(status="failed", error=str(error))
             row["finished"] = timestamp()

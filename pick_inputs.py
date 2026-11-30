@@ -11,11 +11,15 @@ def choose(mode, folder):
     try:
         window.attributes("-topmost", True)
         options = {"parent": window, "initialdir": folder}
-        if mode in ("folder", "output"):
+        folder_titles = {
+            "output": "Choose the experiment output folder",
+            "folder": "Choose a folder containing images",
+            "scanner": "Choose a folder containing MRXS or VSI markers, or a scanner companion folder",
+            "tree": "Choose the root folder to scan, including all subfolders",
+        }
+        if mode in folder_titles:
             path = filedialog.askdirectory(
-                title="Choose the experiment output folder"
-                if mode == "output"
-                else "Add a folder containing slides",
+                title=folder_titles[mode],
                 **options,
             )
             return [path] if path else []
@@ -23,7 +27,10 @@ def choose(mode, folder):
             filedialog.askopenfilenames(
                 title="Add slide files",
                 filetypes=[
-                    ("Slide images", "*.mrxs *.vsi *.tif *.tiff"),
+                    (
+                        "Slide and microscope images",
+                        "*.mrxs *.vsi *.tif *.tiff *.png *.jpg *.jpeg",
+                    ),
                     ("All files", "*"),
                 ],
                 **options,
