@@ -1,5 +1,11 @@
 """ImageAlignToolkit workstation service and headless compute entry point."""
 
+if __name__ == "__main__":
+    # Hold the running revision before importing its readers and worker modules.
+    from workstation_update import hold_session
+
+    hold_session()
+
 import argparse
 import base64
 import io

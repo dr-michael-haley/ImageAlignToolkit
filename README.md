@@ -4,16 +4,21 @@ Register tissue sections and cyclic IF rounds to a reference crop using manual l
 
 ## Start on a facility workstation
 
-Install once with a 64-bit Python 3.12 environment. On Windows, run these commands from the ImageAlignToolkit directory.
+On Windows, install Git and either uv or 64-bit Python 3.12 with the Python launcher and Tk. In a directory where the workstation user can install updates, clone the repository once using a GitHub account with access.
 
 ```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\python -m pip install -r requirements.txt
+git clone https://github.com/dr-michael-haley/ImageAlignToolkit.git
+cd ImageAlignToolkit
+.\Start-ImageAlignToolkit.cmd
 ```
 
-With uv, the equivalent setup is `uv venv --python 3.12` followed by `uv pip install -r requirements.txt`. The readers install from Python wheels on supported platforms. The Windows setup also uses Tk for the folder pickers.
+The launcher creates the local Python environment on first use. On subsequent launches it checks GitHub for updates to `main`, applies a fast-forward and installs any changed Python requirements. An existing `.venv-valis` also receives dependency updates. Install it initially with **Setup-VALIS.cmd** if you use VALIS. The folder pickers use Tk.
 
-**Double-click `Start-ImageAlignToolkit.cmd`.** The browser opens in **1 Image import** with an empty library. Choose files or a folder to review. In **Output & run**, choose the results folder. The launcher defaults to `ImageAlignToolkit-results` in your user folder. Keep the terminal open through export. Keep each scanner file with its original companions.
+To deliver an update, push the tested changes to `origin/main` from the development checkout. Facility users receive that revision when they next start a session. Starting the launcher during an overnight run reopens the running workstation. To install updates between sessions without opening the application, run `.\Start-ImageAlignToolkit.cmd --update-only`. Close any CLI jobs using that checkout first.
+
+If GitHub is unreachable, the launcher uses the installed revision. It also preserves tracked local edits and local commits. Keep experiment JSON, scanner files and output folders in your study directory. For an existing clone with the older launcher, close its workstation and run `git pull --ff-only` once. To migrate an installation unpacked from a ZIP, clone into a new directory and open the saved experiment there.
+
+**Double-click `Start-ImageAlignToolkit.cmd` for each session.** The browser opens in **1 Image import** with an empty library. Choose files or a folder to review. In **Output & run**, choose the results folder. The launcher defaults to `ImageAlignToolkit-results` in your user folder. Keep the terminal open through export. Keep each scanner file with its original companions.
 
 In **Image import**, choose the source that matches how the images are stored.
 
@@ -201,7 +206,7 @@ The bundled OpenSeadragon 6.1.1 asset and its BSD notice come from the SlideScan
 ## Verification
 
 ```bash
-python -m unittest -v test_registration test_cycles
+python -m unittest -v test_registration test_cycles test_workstation_update
 ```
 
 The regression tests exercise transform direction, nonlinear fits, invalid geometry, multi-slide export, pyramid levels, label and intensity preservation, reference calibration and portable overviews. Queue tests cover held sections, validation, output-folder conflicts, progress records, cleanup and continuation after a failed export.
