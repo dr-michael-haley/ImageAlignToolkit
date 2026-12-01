@@ -14,6 +14,54 @@ TITLES = {
     "output": "Choose the experiment output folder",
 }
 
+
+def browse_folders(data, start):
+    """List one workstation directory, or validate the path selected in the browser."""
+    action = data.get("action", "list")
+    purpose = data.get("purpose")
+    if action not in ("initial", "list", "select") or purpose not in (
+        "scanner",
+        "tree",
+        "output",
+    ):
+        raise ValueError("Unknown folder selection")
+    value = data.get("directory", "")
+    if not isinstance(value, str):
+        raise TypeError("Enter a workstation folder path")
+    value = value.strip()
+    if len(value) >= 2 and value.startswith('"') and value.endswith('"'):
+        value = value[1:-1]
+    path = Path(value).expanduser() if value else start
+    if (not value and action != "initial") or not path.is_absolute():
+        raise ValueError("Enter a full workstation folder path")
+    path = path.resolve()
+    listing = path
+    if purpose == "output" and action in ("initial", "select"):
+        # The exporter creates new output folders when the run starts.
+        while not listing.exists() and listing.parent != listing:
+            listing = listing.parent
+    if not listing.is_dir():
+        raise ValueError(f"Folder not found or unavailable: {listing}")
+    if action == "select":
+        return {"directory": str(path)}
+    folders = []
+    with os.scandir(listing) as entries:
+        for entry in entries:
+            try:
+                if entry.is_dir():
+                    folders.append({"name": entry.name, "path": entry.path})
+            except OSError:
+                continue  # A child can be inaccessible or disappear during browsing.
+    folders.sort(key=lambda child: child["name"].casefold())
+    return {
+        "directory": str(path),
+        "listing": str(listing),
+        "parent": str(listing.parent) if listing.parent != listing else None,
+        "roots": os.listdrives() if hasattr(os, "listdrives") else [],
+        "folders": folders,
+    }
+
+
 # Pass the starting path as data. It can contain quotes, Unicode or shell characters.
 WINDOWS_DIALOG = r"""
 $ErrorActionPreference = 'Stop'

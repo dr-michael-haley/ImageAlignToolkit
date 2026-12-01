@@ -28,6 +28,7 @@ from automatic import worker_python
 from cycles import import_cycles
 from display import render_layers
 from experiment import EXPERIMENT, ExperimentRun
+from pick_inputs import browse_folders
 from pick_inputs import choose as choose_paths
 from project import Project, crop_descriptor, discover_inputs
 from readers import CroppedSlide, contrast_window, display_image, fit_size, image_url
@@ -205,6 +206,7 @@ def serve(project, output, port, launch=False, *, state=None, submitted=None):
                             slideImport=True,
                             importReview=True,
                             scopedImport=True,
+                            folderBrowser=True,
                             linkedImages=True,
                             displayControls=True,
                             experimentQueue=True,
@@ -309,6 +311,8 @@ def serve(project, output, port, launch=False, *, state=None, submitted=None):
                 if not 0 < length <= 8 * 1024**2:
                     raise ValueError("Job must be smaller than 8 MiB")
                 data = json.loads(self.rfile.read(length))
+                if self.path == "/api/browse-folders":
+                    return self.reply(browse_folders(data, project.root))
                 if self.path == "/api/cycles":
                     root = Path(data["directory"]).expanduser()
                     if not root.is_absolute():

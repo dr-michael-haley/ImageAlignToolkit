@@ -369,6 +369,7 @@ function openWorkspace(doc, token = null) {
   app.canImport = Boolean(token && doc.slideImport);
   app.importReview = Boolean(token && doc.importReview);
   app.scopedImport = Boolean(token && doc.scopedImport);
+  app.folderBrowser = Boolean(token && doc.folderBrowser);
   app.linkedImages = !token || Boolean(doc.linkedImages);
   app.roundLandmarks = !token || Boolean(doc.roundLandmarks);
   app.runState = null;

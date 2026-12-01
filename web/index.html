@@ -15,6 +15,7 @@
     <script defer src="vendor/ag-grid-community-36.3.0.min.js"></script>
     <script defer src="experiment.js"></script>
     <script defer src="protocols.js"></script>
+    <script defer src="folder-picker.js"></script>
     <script defer src="library.js"></script>
     <script defer src="job-board.js"></script>
     <script defer src="workflow-plan.js"></script>
@@ -52,6 +53,9 @@
       </symbol>
       <symbol id="icon-chevron" viewBox="0 0 24 24">
         <path d="m9 5 7 7-7 7" />
+      </symbol>
+      <symbol id="icon-folder" viewBox="0 0 24 24">
+        <path d="M3 7V5a1 1 0 0 1 1-1h6l2 3h8a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7z" />
       </symbol>
       <symbol id="icon-more" viewBox="0 0 24 24">
         <g fill="currentColor" stroke="none">
@@ -912,6 +916,28 @@
         </div>
       </div>
     </footer>
+    <dialog id="folderPicker" aria-labelledby="folderPickerTitle">
+      <form id="folderPickerForm">
+        <h2 id="folderPickerTitle">Choose a folder</h2>
+        <label for="folderPath">Folder path on the workstation</label>
+        <div class="folder-path-row">
+          <input id="folderPath" type="text" autocomplete="off" spellcheck="false"
+            placeholder="Type or paste a folder path" autofocus />
+          <button type="button" id="folderGo">Browse path</button>
+        </div>
+        <div class="folder-nav">
+          <button type="button" id="folderUp">Up one level</button>
+          <select id="folderDrive" aria-label="Go to drive"></select>
+          <span id="folderLocation"></span>
+        </div>
+        <div id="folderChildren" role="group" aria-label="Subfolders"></div>
+        <p id="folderMessage" role="status"></p>
+        <div class="actions">
+          <button type="button" id="folderCancel">Cancel</button>
+          <button type="submit" id="folderSelect" class="primary">Select folder</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="labelsDialog" aria-labelledby="labelsTitle">
       <form id="labelsForm">
         <h2 id="labelsTitle">Image and channel names</h2>

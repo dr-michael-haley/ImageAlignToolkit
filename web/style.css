@@ -611,6 +611,39 @@ dialog {
 dialog::backdrop {
   background: #071013c9;
 }
+#folderPicker {
+  width: min(570px, 94vw);
+  max-height: 92dvh;
+}
+#folderPicker h2 { margin-bottom: 14px; }
+#folderPicker label { display: block; margin-bottom: 5px; }
+.folder-path-row, .folder-nav { display: flex; align-items: center; gap: 8px; }
+.folder-path-row input { flex: 1; min-width: 0; }
+.folder-nav { margin: 14px 0 6px; }
+.folder-nav span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  min-width: 0;
+  color: var(--muted);
+}
+.folder-nav button, .folder-path-row button { flex: none; }
+#folderChildren {
+  height: min(32dvh, 250px);
+  overflow: auto;
+  background: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 4px;
+}
+#folderChildren button {
+  display: block; width: 100%; text-align: left;
+  overflow-wrap: anywhere; background: transparent; border-color: transparent;
+}
+#folderChildren button:hover, #folderChildren button:focus-visible { background: var(--panel); }
+#folderChildren .tool-icon { color: var(--mint); margin-inline-end: 8px; }
+#folderPicker .actions { justify-content: flex-end; margin-top: 8px; }
+#folderMessage { margin-top: 6px; color: var(--muted); overflow-wrap: anywhere; }
 .overlay {
   position: relative;
   margin-top: 16px;

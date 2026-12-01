@@ -424,6 +424,16 @@ async function importImages(mode) {
     return;
   }
   const generation = importGeneration;
+  const isFolder = mode === "scanner" || mode === "tree";
+  let folder;
+  if (isFolder && app.folderBrowser) {
+    folder = await pickWorkstationFolder(mode);
+    if (generation !== importGeneration) return;
+    if (!folder) {
+      $("importStatus").textContent = "Selection cancelled.";
+      return;
+    }
+  }
   const review = app.importReview && !selected;
   importBusy = true;
   renderImport();
@@ -431,11 +441,12 @@ async function importImages(mode) {
     ? "Looking for image files on the workstation…"
     : "Reading image metadata…";
   try {
-    const isFolder = mode === "scanner" || mode === "tree";
     const result = await request(
       review ? "/api/discover-slides" : "/api/add-slides",
       isFolder
-        ? { mode: "folder", scope: mode }
+        ? folder
+          ? { mode: "paths", paths: [folder], scope: mode }
+          : { mode: "folder", scope: mode }
         : mode === "paths"
           ? { mode, paths, scope: "tree" }
           : selected

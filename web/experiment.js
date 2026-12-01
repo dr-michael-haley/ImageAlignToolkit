@@ -1188,11 +1188,12 @@ function initWorkflow() {
   };
   $("browseOutput").onclick = guard(async () => {
     const session = app.token;
-    const result = await request("/api/output-folder", {
-      directory: experimentSettings.directory || app.output,
-    });
-    if (result.directory && session === app.token) {
-      experimentSettings.directory = result.directory;
+    const start = experimentSettings.directory || app.output;
+    const directory = app.folderBrowser
+      ? await pickWorkstationFolder("output", start)
+      : (await request("/api/output-folder", { directory: start })).directory;
+    if (directory && session === app.token) {
+      experimentSettings.directory = directory;
       dirty();
     }
   });
