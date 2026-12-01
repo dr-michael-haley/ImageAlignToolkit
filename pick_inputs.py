@@ -1,31 +1,143 @@
-"""Run the workstation file picker on its own GUI main thread."""
+"""Open file and folder dialogs on the workstation desktop."""
 
 import json
+import os
+import subprocess
 import sys
-from tkinter import Tk, filedialog
+from pathlib import Path
+
+TITLES = {
+    "files": "Choose slide and microscope images",
+    "folder": "Choose a folder containing images",
+    "scanner": "Choose a scanner folder containing MRXS or VSI data",
+    "tree": "Choose a folder to scan, including all subfolders",
+    "output": "Choose the experiment output folder",
+}
+
+# Pass the starting path as data. It can contain quotes, Unicode or shell characters.
+WINDOWS_DIALOG = r"""
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+try {
+    Add-Type -AssemblyName System.Windows.Forms
+    if (-not [Environment]::UserInteractive) {
+        throw 'Start the workstation in an interactive Windows desktop session.'
+    }
+    [Windows.Forms.Application]::EnableVisualStyles()
+    $owner = [Windows.Forms.Form]::new()
+    $owner.ShowInTaskbar = $false
+    $owner.TopMost = $true
+    $owner.Opacity = 0
+    $owner.Show()
+    if ($env:IAT_PICK_MODE -eq 'files') {
+        $dialog = [Windows.Forms.OpenFileDialog]::new()
+        $dialog.Title = $env:IAT_PICK_TITLE
+        $dialog.InitialDirectory = $env:IAT_PICK_START
+        $dialog.Multiselect = $true
+        $dialog.Filter = 'Slide and microscope images|*.mrxs;*.vsi;*.tif;*.tiff;*.png;*.jpg;*.jpeg|All files|*.*'
+    } else {
+        $dialog = [Windows.Forms.FolderBrowserDialog]::new()
+        $dialog.Description = $env:IAT_PICK_TITLE
+        $dialog.SelectedPath = $env:IAT_PICK_START
+        $dialog.ShowNewFolderButton = $env:IAT_PICK_MODE -eq 'output'
+    }
+    $paths = @()
+    if ($dialog.ShowDialog($owner) -eq [Windows.Forms.DialogResult]::OK) {
+        if ($env:IAT_PICK_MODE -eq 'files') { $paths = @($dialog.FileNames) }
+        else { $paths = @($dialog.SelectedPath) }
+    }
+    [Console]::WriteLine((ConvertTo-Json -Compress -InputObject $paths))
+} catch {
+    [Console]::Error.WriteLine($_.Exception.GetBaseException().Message)
+    exit 1
+} finally {
+    if ($dialog) { $dialog.Dispose() }
+    if ($owner) { $owner.Dispose() }
+}
+"""
+
+
+def dialog_result(command, **options):
+    result = subprocess.run(
+        command,
+        check=False,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        **options,
+    )
+    if result.returncode:
+        raise RuntimeError(
+            result.stderr.strip() or f"Dialog exited with code {result.returncode}"
+        )
+    paths = json.loads(result.stdout)
+    if not isinstance(paths, list) or not all(isinstance(p, str) and p for p in paths):
+        raise ValueError("The picker returned an invalid path list.")
+    return paths
 
 
 def choose(mode, folder):
+    title = TITLES[mode]
+    failures = []
+    if sys.platform == "win32":
+        powershell = (
+            Path(os.environ.get("SystemRoot", r"C:\Windows"))
+            / "System32/WindowsPowerShell/v1.0/powershell.exe"
+        )
+        try:
+            return dialog_result(
+                [
+                    str(powershell),
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-STA",
+                    "-Command",
+                    WINDOWS_DIALOG,
+                ],
+                env={
+                    **os.environ,
+                    "IAT_PICK_START": str(folder),
+                    "IAT_PICK_MODE": mode,
+                    "IAT_PICK_TITLE": title,
+                },
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+        except (OSError, RuntimeError, ValueError) as error:
+            failures.append(f"Windows dialog: {error}")
+    try:
+        # Tk requires its own main thread, separate from the HTTP request handler.
+        return dialog_result(
+            [sys.executable, "-X", "utf8", __file__, mode, str(folder)]
+        )
+    except (OSError, RuntimeError, ValueError) as error:
+        failures.append(f"Tk dialog: {error}")
+    action = (
+        "Enter the output path directly."
+        if mode == "output"
+        else "Use Enter workstation paths to continue."
+    )
+    raise RuntimeError(
+        f"Could not open the workstation picker. {action} " + " | ".join(failures)
+    )
+
+
+def tk_dialog(mode, folder):
+    from tkinter import Tk, filedialog
+
     window = Tk()
     window.withdraw()
     try:
         window.attributes("-topmost", True)
         options = {"parent": window, "initialdir": folder}
-        folder_titles = {
-            "output": "Choose the experiment output folder",
-            "folder": "Choose a folder containing images",
-            "scanner": "Choose a folder containing MRXS or VSI markers, or a scanner companion folder",
-            "tree": "Choose the root folder to scan, including all subfolders",
-        }
-        if mode in folder_titles:
+        if mode != "files":
             path = filedialog.askdirectory(
-                title=folder_titles[mode],
+                title=TITLES[mode],
                 **options,
             )
             return [path] if path else []
         return list(
             filedialog.askopenfilenames(
-                title="Add slide files",
+                title=TITLES[mode],
                 filetypes=[
                     (
                         "Slide and microscope images",
@@ -41,4 +153,7 @@ def choose(mode, folder):
 
 
 if __name__ == "__main__":
-    print(json.dumps(choose(*sys.argv[1:])))
+    try:
+        print(json.dumps(tk_dialog(*sys.argv[1:])))
+    except Exception as error:  # noqa: BLE001 - report toolkit startup failures to the workstation
+        sys.exit(f"{type(error).__name__}: {error}")

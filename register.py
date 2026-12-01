@@ -13,7 +13,6 @@ import json
 import math
 import re
 import secrets
-import subprocess
 import sys
 import threading
 from functools import partial
@@ -29,6 +28,7 @@ from automatic import worker_python
 from cycles import import_cycles
 from display import render_layers
 from experiment import EXPERIMENT, ExperimentRun
+from pick_inputs import choose as choose_paths
 from project import Project, crop_descriptor, discover_inputs
 from readers import CroppedSlide, contrast_window, display_image, fit_size, image_url
 
@@ -333,22 +333,10 @@ def serve(project, output, port, launch=False, *, state=None, submitted=None):
                             data.get("directory")
                             or (project.root if cycle_folder else output)
                         ).expanduser()
-                        picker = subprocess.run(
-                            [
-                                sys.executable,
-                                str(Path(__file__).with_name("pick_inputs.py")),
-                                "folder" if cycle_folder else "output",
-                                str(start if start.is_dir() else project.root),
-                            ],
-                            check=False,
-                            capture_output=True,
-                            text=True,
+                        paths = choose_paths(
+                            "folder" if cycle_folder else "output",
+                            start if start.is_dir() else project.root,
                         )
-                        if picker.returncode:
-                            raise ValueError(
-                                "Enter the destination path or open the folder picker on the workstation desktop"
-                            )
-                        paths = json.loads(picker.stdout)
                         return self.reply({"directory": paths[0] if paths else None})
                     finally:
                         picker_lock.release()
@@ -364,24 +352,12 @@ def serve(project, output, port, launch=False, *, state=None, submitted=None):
                                 code=409,
                             )
                         try:
-                            result = subprocess.run(
-                                [
-                                    sys.executable,
-                                    str(Path(__file__).with_name("pick_inputs.py")),
-                                    scope if mode == "folder" and scope else mode,
-                                    str(project.root),
-                                ],
-                                capture_output=True,
-                                text=True,
-                                check=False,
+                            paths = choose_paths(
+                                scope if mode == "folder" and scope else mode,
+                                project.root,
                             )
                         finally:
                             picker_lock.release()
-                        if result.returncode:
-                            raise ValueError(
-                                "Could not open the workstation picker. Enter the file or folder paths instead."
-                            )
-                        paths = json.loads(result.stdout)
                         if not paths:
                             return self.reply(
                                 {

@@ -107,30 +107,8 @@ footer,
   font-weight: 650;
 }
 .mark {
-  width: 22px;
-  height: 24px;
-  position: relative;
   display: block;
-  transform: rotate(-9deg);
-}
-.mark::before,
-.mark::after {
-  content: "";
-  position: absolute;
-  width: 15px;
-  height: 18px;
-  border: 2px solid var(--mint);
-  border-radius: 3px;
-}
-.mark::before {
-  left: 0;
-  top: 0;
-  opacity: 0.55;
-}
-.mark::after {
-  right: 0;
-  bottom: 0;
-  background: #213c38;
+  flex: none;
 }
 .file-actions {
   flex: none;
