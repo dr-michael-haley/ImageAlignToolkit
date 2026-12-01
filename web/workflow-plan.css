@@ -141,6 +141,14 @@
 .plan-rounds button:focus-visible {
   outline-offset: -3px;
 }
+.round-order {
+  color: var(--accent-orange);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.plan-rounds button[aria-pressed="true"] .round-order {
+  color: var(--accent-gold);
+}
 .protocol-label {
   display: inline-flex;
   align-items: baseline;

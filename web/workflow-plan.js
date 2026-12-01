@@ -157,7 +157,10 @@ function stageRoundRow(panel, step, r, i) {
   selectRound.dataset.planRound = r.id;
   const info = node("span", undefined, "plan-round-info");
   const metadata = node("span", undefined, "plan-round-meta");
-  metadata.append(node("span", "Moving " + (i + 1)), protocolLabel(r.protocol));
+  metadata.append(
+    node("span", "Moving " + (i + 1), "round-order"),
+    protocolLabel(r.protocol),
+  );
   info.append(
     metadata,
     node("strong", r.name),

@@ -4,6 +4,8 @@
   background: #101719;
   color-scheme: dark;
   --mint: #92d9c1;
+  --accent-orange: #f4ab5b;
+  --accent-gold: #ffd16b;
   --muted: #a4b7b5;
   --line: #354448;
   --panel: #182225;
@@ -650,7 +652,7 @@ dialog::backdrop {
   overflow-wrap: anywhere; background: transparent; border-color: transparent;
 }
 #folderChildren button:hover, #folderChildren button:focus-visible { background: var(--panel); }
-#folderChildren .tool-icon { color: var(--mint); margin-inline-end: 8px; }
+#folderChildren .tool-icon { color: var(--accent-gold); margin-inline-end: 8px; }
 #folderPicker .actions { justify-content: flex-end; margin-top: 8px; }
 #folderMessage { margin-top: 6px; color: var(--muted); overflow-wrap: anywhere; }
 .overlay {

@@ -125,11 +125,13 @@ function roundRow(id, target, index, entries) {
   };
   const copy = node("div", undefined, "round-description");
   const meta = node("span", undefined, "plan-round-meta");
+  const details = node("small");
+  details.append(
+    node("span", "Moving " + (index + 1), "round-order"),
+    " · " + cropDetail(slide, target.box),
+  );
   meta.append(
-    node(
-      "small",
-      "Moving " + (index + 1) + " · " + cropDetail(slide, target.box),
-    ),
+    details,
     protocolLabel(protocolFor(current, target)),
   );
   const fixed =

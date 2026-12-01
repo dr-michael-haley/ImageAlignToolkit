@@ -83,8 +83,10 @@
   margin-top: 10px;
 }
 .stage-number {
+  color: var(--accent-orange);
+  font-size: 1.125em;
+  font-weight: 750;
   font-variant-numeric: tabular-nums;
-  color: var(--mint);
 }
 #editorModel {
   margin-bottom: 12px;
@@ -309,19 +311,32 @@
   padding: 3px 11px 1px;
 }
 .workflow-tabs button[aria-selected="true"] {
-  border-color: var(--mint);
-  color: var(--mint);
+  border-bottom-color: var(--accent-gold);
+  color: #f5f3eb;
   background: #1d2d2f;
 }
 .workflow-tabs button:focus-visible {
   outline-offset: -3px;
 }
 .workflow-tabs button span {
+  color: var(--accent-orange);
+  font-size: 1rem;
+  font-weight: 750;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
   margin-right: 3px;
 }
+.workflow-tabs button[aria-selected="true"] span {
+  color: var(--accent-gold);
+}
 #stepPicker {
   display: none;
+  color: var(--accent-gold);
+  font-weight: 650;
+}
+#stepPicker option {
+  color: #e5eeec;
+  font-weight: 400;
 }
 .workflow-page {
   max-width: 1400px;
@@ -1115,7 +1130,7 @@
   }
 }
 
-@media (max-width: 1150px) {
+@media (max-width: 1220px) {
   .file-kind {
     display: none;
   }
