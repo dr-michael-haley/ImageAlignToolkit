@@ -83,6 +83,31 @@ class CycleTests(unittest.TestCase):
             ],
         }
 
+    def test_full_resolution_phase_matching_beyond_opencv_coordinate_range(self):
+        signal = np.random.default_rng(32).integers(0, 256, (32, 33000), dtype=np.uint8)
+        slides = []
+        for name, data in [("wide-a", signal), ("wide-b", np.roll(signal, 5, axis=1))]:
+            path = self.root / (name + ".tif")
+            tifffile.imwrite(path, data)
+            ids, warnings = self.project.add_inputs([path])
+            self.assertFalse(warnings)
+            slides.append(self.project.slides[ids[0]])
+        box = [0, 0, signal.shape[1], signal.shape[0]]
+        job = dict(
+            self.job,
+            reference=slides[0],
+            referenceBox=box,
+            targets=[
+                dict(self.job["targets"][0], slide=slides[1], box=box,
+                     referenceLevel=0, movingLevel=0)
+            ],
+        )
+        _, plans = self.project.validate(job, preview_stage="phase")
+        stats = plans[0][3]
+        self.assertEqual(stats["matchingSizesXY"], [box[2:], box[2:]])
+        np.testing.assert_allclose(stats["shiftMatchingYX"], [0, -5], atol=0.1)
+        self.assertGreater(stats["matchingSSIM"]["final"], 0.99)
+
     def test_adjacent_landmarks_can_start_after_automatic_registration(self):
         first, second = self.job["targets"]
         job = dict(

@@ -365,6 +365,7 @@ function openWorkspace(doc, token = null) {
   app.locations = doc.locations || {};
   app.valisWorker = Boolean(doc.valisWorker);
   app.resolutionSelection = !token || Boolean(doc.resolutionSelection);
+  app.matchingWarningPixels = token ? doc.matchingWarningPixels : null;
   app.cyclicRegistration = !token || Boolean(doc.cyclicRegistration);
   app.curationLabels = !token || Boolean(doc.curationLabels);
   app.canImport = Boolean(token && doc.slideImport);

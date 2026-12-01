@@ -26,7 +26,7 @@ from PIL import Image
 from scipy.ndimage import map_coordinates
 
 import usage
-from automatic import worker_python
+from automatic import matching_warning_pixels, worker_python
 from cycles import import_cycles
 from display import render_layers
 from experiment import EXPERIMENT, ExperimentRun
@@ -226,6 +226,7 @@ def serve(project, output, port, launch=False, *, state=None, submitted=None):
                             displayControls=True,
                             experimentQueue=True,
                             resolutionSelection=True,
+                            matchingWarningPixels=matching_warning_pixels(),
                             cyclicRegistration=True,
                             roundLandmarks=True,
                             stagedPreviews=True,

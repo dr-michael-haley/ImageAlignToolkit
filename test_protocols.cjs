@@ -28,6 +28,7 @@ function workspace() {
     regions,
     app: { slides },
     crypto: webcrypto,
+    format: (value) => value.toLocaleString("en-GB"),
     minima: { tps: 3 },
     activeTargets: (r) => [...r.targets],
   });
@@ -111,4 +112,31 @@ test("applying a level to a shorter pyramid preserves the shared request on save
   assert.equal(second.targets.get("flat").movingLevel, 0);
   assert.equal(first.targets.get("a").movingChannel, 2);
   assert.equal(second.targets.get("flat").movingChannel, 0);
+});
+
+test("large matching notices use the actual crop, inherited fixed level and workstation setting", () => {
+  const w = workspace(), r = section([["a", 0], ["b", 0]]);
+  w.app.matchingWarningPixels = 16_000_000;
+  for (const slide of w.app.slides.values())
+    slide.levels = [[20000, 16000], [18000, 14400], [10000, 8000]];
+  r.referenceBox = [0, 0, 4000, 4000];
+  for (const target of r.targets.values()) {
+    target.box = [400, 200, 5000, 4000];
+    target.method = "spatiomic";
+    target.referenceLevel = 0;
+  }
+  const a = r.targets.get("a"), b = r.targets.get("b");
+  assert.match(w.matchingSizeNotice(r, "a"), /^Moving crop.*5,000 × 4,000.*20 MP.*You can run/);
+  r.sequenceMode = "previous";
+  b.movingLevel = null;
+  assert.match(w.matchingSizeNotice(r, "b"), /^Previous round’s moving crop at L0/);
+  a.movingLevel = 2;
+  assert.equal(w.matchingSizeNotice(r, "b"), "");
+  a.movingLevel = 0;
+  a.method = "landmarks";
+  assert.equal(w.matchingSizeNotice(r, "a"), "");
+  w.app.matchingWarningPixels = 20_000_000;
+  assert.equal(w.matchingSizeNotice(r, "b"), "");
+  w.app.matchingWarningPixels = null;
+  assert.equal(w.matchingSizeNotice(r, "b"), "");
 });

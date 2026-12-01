@@ -113,6 +113,32 @@ function nativeCropSize(slide, box, level) {
     Math.max(1, Math.round((box[i + 2] * n) / slide.levels[0][i])),
   );
 }
+function matchingSizeNotice(r, id) {
+  const threshold = app.matchingWarningPixels;
+  const t = r.targets.get(id);
+  if (!(threshold > 0) || !t || t.method === "landmarks") return "";
+  const previous = previousRound(r, id);
+  const inputs = [
+    previous
+      ? ["Previous round’s moving", previous[0], previous[1].box, previous[1].movingLevel]
+      : ["Fixed", r.reference, r.referenceBox, t.referenceLevel],
+    ["Moving", id, t.box, t.movingLevel],
+  ];
+  const large = [];
+  for (const [side, key, box, level] of inputs) {
+    const slide = app.slides.get(key);
+    if (level == null || !box || !slide?.levels?.[level]) continue;
+    const size = nativeCropSize(slide, box, level);
+    const pixels = size[0] * size[1];
+    if (pixels > threshold) {
+      const mp = format(pixels / 1_000_000);
+      large.push(`${side} crop at L${level} is ${sizeLabel(size)} (${mp} MP).`);
+    }
+  }
+  if (!large.length) return "";
+  return large.join(" ") +
+    " Matching at this resolution can take more memory and time. You can run with these settings.";
+}
 function outputChoices(r) {
   const slide = app.slides.get(r.reference),
     box = r.referenceBox;
@@ -227,8 +253,11 @@ function renderLevels(t) {
           ? "Level dimensions are for this job. The selected levels also set the finest detail in the landmark editor."
           : "Portable viewers use the saved overviews.") +
       (t.method !== "landmarks"
-        ? " Auto fits matching crops within 1,024 px."
+        ? " Auto fits matching crops within 1,024 px. Export resolution is set in Output & run."
         : "");
+  const matchingWarning = $("matchingLevelWarning");
+  matchingWarning.textContent = matchingSizeNotice(current, current.moving);
+  matchingWarning.hidden = !matchingWarning.textContent;
   const warning = $("levelFallback");
   warning.hidden = !fallback.length;
   const summary =

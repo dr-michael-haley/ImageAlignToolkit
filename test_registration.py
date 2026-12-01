@@ -17,6 +17,7 @@ import numpy as np
 import tifffile
 from PIL import Image
 
+from automatic import matching_size, matching_warning_pixels
 from display import histogram, render_layers
 from experiment import EXPERIMENT, ExperimentRun
 from project import BATCH, JOB, REGION_JOB, Project, discover_inputs, publish_path
@@ -26,6 +27,23 @@ from registration import fit
 
 
 class TransformTests(unittest.TestCase):
+    def test_explicit_matching_levels_keep_native_size_above_warning(self):
+        slide = {
+            "width": 5000,
+            "height": 4000,
+            "matchLevel": 0,
+            "levels": [[20000, 16000], [18000, 14400], [10000, 8000]],
+        }
+        for setting, threshold in [("1", 1), ("16", 16), ("invalid", 16)]:
+            with (
+                self.subTest(setting=setting),
+                patch.dict(os.environ, IMAGE_ALIGN_TOOLKIT_MATCH_MEGAPIXELS=setting),
+            ):
+                self.assertEqual(matching_warning_pixels(), threshold * 1_000_000)
+                self.assertEqual(matching_size(slide), (5000, 4000))
+                self.assertEqual(matching_size(dict(slide, matchLevel=2)), (2500, 2000))
+                self.assertEqual(matching_size(dict(slide, matchLevel=None)), (1024, 819))
+
     slide: ClassVar[dict] = {"width": 1000, "height": 800}
     points = np.array(
         [

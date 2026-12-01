@@ -2,7 +2,7 @@
 
 import cv2
 import numpy as np
-from scipy.ndimage import shift
+from scipy.ndimage import map_coordinates, shift
 from skimage.metrics import structural_similarity
 from skimage.registration import phase_cross_correlation
 
@@ -49,14 +49,48 @@ def _check_geometry(matrix, shape):
         raise ValueError("Implausible change in crop area or orientation")
 
 
+def _large_quality_warp(moving, matrix, shape):
+    """Sample the moving image and its support without OpenCV's short-coordinate limit."""
+    inverse = np.linalg.inv(matrix)
+    image = np.empty(shape, moving.dtype)
+    valid = np.empty(shape, bool)
+    height, width = moving.shape
+    for top in range(0, shape[0], 512):
+        for left in range(0, shape[1], 512):
+            tile = np.s_[top : top + 512, left : left + 512]
+            y, x = np.indices(image[tile].shape, dtype=np.float64)
+            x += left
+            y += top
+            denominator = inverse[2, 0] * x + inverse[2, 1] * y + inverse[2, 2]
+            with np.errstate(divide="ignore", invalid="ignore"):
+                mx = (inverse[0, 0] * x + inverse[0, 1] * y + inverse[0, 2]) / denominator
+                my = (inverse[1, 0] * x + inverse[1, 1] * y + inverse[1, 2]) / denominator
+            valid[tile] = (
+                (mx >= -0.5) & (mx < width - 0.5)
+                & (my >= -0.5) & (my < height - 0.5)
+            )
+            # Map positions outside the interpolation footprint (including projective
+            # poles) to a finite coordinate with constant zero padding.
+            mx = np.clip(np.nan_to_num(mx, nan=-1), -1, width)
+            my = np.clip(np.nan_to_num(my, nan=-1), -1, height)
+            image[tile] = map_coordinates(moving, [my, mx], order=1, mode="grid-constant")
+    return image, valid
+
+
 def _quality(fixed, moving, transforms):
     h, w = fixed.shape
     valid = np.ones((h, w), np.uint8)
-    source = np.ones(moving.shape, np.uint8)
+    large = max(*fixed.shape, *moving.shape) >= 32767
+    source = None if large else np.ones(moving.shape, np.uint8)
     images = []
     for matrix in transforms:
-        valid &= cv2.warpPerspective(source, matrix, (w, h), flags=cv2.INTER_NEAREST)
-        images.append(cv2.warpPerspective(moving, matrix, (w, h)))
+        if large:
+            image, support = _large_quality_warp(moving, matrix, fixed.shape)
+            valid &= support
+            images.append(image)
+        else:
+            valid &= cv2.warpPerspective(source, matrix, (w, h), flags=cv2.INTER_NEAREST)
+            images.append(cv2.warpPerspective(moving, matrix, (w, h)))
     # Score the same tissue at all three stages, excluding padding and SSIM windows
     # that touch an unsupported pixel.
     my, mx = max(3, round(0.12 * h)), max(3, round(0.12 * w))
@@ -73,7 +107,7 @@ def _quality(fixed, moving, transforms):
     ]
 
 
-def match(project, slides, channels, sizes, pixel_budget, *, phase_only=False):
+def match(project, slides, channels, sizes, *, phase_only=False):
     full = np.array([[s["width"], s["height"]] for s in slides])
     # Match at a common physical pitch. With missing calibration assume equal
     # native pixel spacing, as in the notebook. Preserve differing fields of view.
@@ -84,14 +118,8 @@ def match(project, slides, channels, sizes, pixel_budget, *, phase_only=False):
     pitch = (mpp * full / sizes).max(axis=0)
     sizes = np.maximum(1, np.rint(full * mpp / pitch).astype(int))
     w, h = sizes.max(axis=0)
-    if max(w, h) >= 32767:
-        raise ValueError(
-            "The OpenCV matching canvas must be below 32,767 pixels per side. Choose a coarser level or smaller crop."
-        )
-    if w * h > pixel_budget or min(sizes.ravel()) < 8:
-        raise ValueError(
-            "Choose matching crops with at least 8 pixels per side and a padded canvas within the workstation matching limit."
-        )
+    if min(sizes.ravel()) < 8:
+        raise ValueError("Choose matching crops with at least 8 pixels per side.")
     images = []
     grids = []
     for slide, channel, size, scale in zip(slides, channels, sizes, sizes / full):

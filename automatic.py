@@ -50,28 +50,19 @@ def channel_for(slide, chosen):
     return channel
 
 
-def matching_budget():
+def matching_warning_pixels():
     try:
         megapixels = int(os.environ.get("IMAGE_ALIGN_TOOLKIT_MATCH_MEGAPIXELS", "16"))
-        if megapixels <= 0:
-            raise ValueError
-    except ValueError as error:
-        raise ValueError(
-            "Set IMAGE_ALIGN_TOOLKIT_MATCH_MEGAPIXELS to a positive integer"
-        ) from error
-    return megapixels * 1_000_000
+    except ValueError:
+        megapixels = 16
+    return (megapixels if megapixels > 0 else 16) * 1_000_000
 
 
 def matching_size(slide):
     level = slide.get("matchLevel")
     if level is None:
         return fit_size(slide["width"], slide["height"], OVERVIEW_LIMIT)
-    size = crop_level_size(slide, level)
-    if size[0] * size[1] > matching_budget():
-        raise ValueError(
-            f"{slide['title']} exceeds the workstation matching limit at level {level}. Choose a coarser level, Auto or a smaller box, or increase IMAGE_ALIGN_TOOLKIT_MATCH_MEGAPIXELS on the workstation."
-        )
-    return size
+    return crop_level_size(slide, level)
 
 
 def matching_image(project, slide, channel):
@@ -148,9 +139,10 @@ class CropMatcher:
             channel_for(s, target.get(k))
             for s, k in ((reference, "referenceChannel"), (moving, "movingChannel"))
         ]
+        sizes = [matching_size(reference), matching_size(moving)]
         scales = [
-            np.asarray(matching_size(s)) / [s["width"], s["height"]]
-            for s in (reference, moving)
+            np.asarray(size) / [s["width"], s["height"]]
+            for s, size in zip((reference, moving), sizes)
         ]
         levels = [s.get("matchLevel") for s in (reference, moving)]
         cyclic = target["method"] == "spatiomic"
@@ -190,8 +182,7 @@ class CropMatcher:
                     project,
                     (reference, moving),
                     channels,
-                    [matching_size(s) for s in (reference, moving)],
-                    matching_budget(),
+                    sizes,
                     phase_only=phase_only,
                 )
             elif key not in self.fits:
