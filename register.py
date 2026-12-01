@@ -15,6 +15,7 @@ import re
 import secrets
 import sys
 import threading
+from collections import Counter
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -24,14 +25,26 @@ import numpy as np
 from PIL import Image
 from scipy.ndimage import map_coordinates
 
+import usage
 from automatic import worker_python
 from cycles import import_cycles
 from display import render_layers
 from experiment import EXPERIMENT, ExperimentRun
 from pick_inputs import browse_folders
 from pick_inputs import choose as choose_paths
-from project import Project, crop_descriptor, discover_inputs
+from project import BATCH, Project, crop_descriptor, discover_inputs
 from readers import CroppedSlide, contrast_window, display_image, fit_size, image_url
+
+
+def start_run_usage(document, experiment):
+    if experiment is not None:
+        sections = (job for _, job, _ in experiment.jobs)
+    else:
+        sections = document["jobs"] if document.get("schema") == BATCH else [document]
+    methods = Counter(
+        t.get("method", "landmarks") for job in sections for t in job["targets"]
+    )
+    return usage.RunUsage(document["operator"], methods)
 
 
 def query_channel(desc, value):
@@ -168,6 +181,7 @@ def serve(project, output, port, launch=False, *, state=None, submitted=None):
     lock = threading.Lock()
     state = {"status": "idle"} if state is None else state.copy()
     picker_lock = threading.Lock()
+    operators = {}
 
     class Handler(SimpleHTTPRequestHandler):
         def reply(self, data, mime="application/json", code=200, cache="no-store"):
@@ -207,6 +221,7 @@ def serve(project, output, port, launch=False, *, state=None, submitted=None):
                             importReview=True,
                             scopedImport=True,
                             folderBrowser=True,
+                            operatorSessions=True,
                             linkedImages=True,
                             displayControls=True,
                             experimentQueue=True,
@@ -311,6 +326,13 @@ def serve(project, output, port, launch=False, *, state=None, submitted=None):
                 if not 0 < length <= 8 * 1024**2:
                     raise ValueError("Job must be smaller than 8 MiB")
                 data = json.loads(self.rfile.read(length))
+                if self.path == "/api/operator":
+                    name = usage.operator_name(data.get("name", ""))
+                    session = usage.record("session", name)
+                    usage.store(session)
+                    with lock:
+                        operators[session["id"]] = name
+                    return self.reply({"id": session["id"], "name": name})
                 if self.path == "/api/browse-folders":
                     return self.reply(browse_folders(data, project.root))
                 if self.path == "/api/cycles":
@@ -408,9 +430,19 @@ def serve(project, output, port, launch=False, *, state=None, submitted=None):
                         }
                     )
                 if self.path == "/api/preview":
-                    return self.reply(aligned_overview(project, data))
+                    operator = operators.get(self.headers.get("X-Usage-Session"), "")
+                    preview = usage.record("preview", operator)
+                    try:
+                        view = aligned_overview(project, data)
+                    except Exception:
+                        usage.store(dict(preview, status="failed"))
+                        raise
+                    usage.store(dict(preview, status="complete"))
+                    return self.reply(view)
                 if self.path != "/api/run":
                     return self.send_error(404)
+                operator = operators.get(self.headers.get("X-Usage-Session"), "")
+                data = usage.attributed_job(data, operator)
                 experiment = None
                 if data.get("schema") == EXPERIMENT:
                     destination = data.get("output", {}).get("directory", "")
@@ -447,8 +479,10 @@ def serve(project, output, port, launch=False, *, state=None, submitted=None):
                         state.update(
                             status="running", progress=0, label="Starting export"
                         )
+                    activity = start_run_usage(data, experiment)
 
                 def publish(snapshot):
+                    activity.checkpoint(snapshot)
                     with lock:
                         state.update(snapshot)
 
@@ -469,6 +503,7 @@ def serve(project, output, port, launch=False, *, state=None, submitted=None):
                         }
                     except Exception as err:  # noqa: BLE001 - report reader and worker errors to the UI
                         result = {"status": "failed", "error": str(err)}
+                    activity.checkpoint(result)
                     with lock:
                         state.update(result)
 
@@ -506,6 +541,11 @@ def main():
     portable.add_argument("workspace", type=Path)
     worker = commands.add_parser("run", help="Run a saved registration job")
     worker.add_argument("job", type=Path)
+    worker.add_argument(
+        "--operator",
+        default="",
+        help="Name or initials for this run and the facility usage report",
+    )
     for cmd in (web, portable, worker):
         cmd.add_argument(
             "--slides",
@@ -543,7 +583,10 @@ def main():
                 json.dump(manifest, stream, allow_nan=False)
             print(args.workspace.resolve())
         else:
-            job = json.loads(args.job.read_text(encoding="utf-8"))
+            operator = usage.operator_name(args.operator)
+            job = usage.attributed_job(
+                json.loads(args.job.read_text(encoding="utf-8")), operator
+            )
             last = -1
 
             def report(label, fraction):
@@ -556,14 +599,32 @@ def main():
             if job.get("schema") == EXPERIMENT:
                 experiment = ExperimentRun(project, job, args.output)
                 experiment.prepare()
-                result = experiment.execute(lambda s: report(s["label"], s["progress"]))
+                activity = start_run_usage(job, experiment)
+
+                def checkpoint(snapshot):
+                    activity.checkpoint(snapshot)
+                    report(snapshot["label"], snapshot["progress"])
+
+                try:
+                    result = experiment.execute(checkpoint)
+                except Exception:
+                    activity.checkpoint({"status": "failed"})
+                    raise
                 print(experiment.folder)
                 if result["status"] != "complete":
                     raise ValueError(
                         f"Some sections failed. See {experiment.folder / 'run.json'}"
                     )
             else:
-                print(project.execute(job, args.output, report))
+                project.plan_exports(job, preflight=True)
+                activity = start_run_usage(job, None)
+                try:
+                    folder = project.execute(job, args.output, report)
+                except Exception:
+                    activity.checkpoint({"status": "failed"})
+                    raise
+                activity.checkpoint({"status": "complete"})
+                print(folder)
     finally:
         project.close()
 

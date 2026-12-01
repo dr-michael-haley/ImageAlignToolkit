@@ -611,6 +611,15 @@ dialog {
 dialog::backdrop {
   background: #071013c9;
 }
+#operatorDialog { width: min(440px, 94vw); }
+#operatorNotice { margin: 10px 0 16px; color: var(--muted); }
+#operatorDialog label { display: block; margin-bottom: 4px; }
+#operatorDialog .actions { justify-content: flex-end; margin-top: 14px; }
+#operatorError { color: var(--amber); }
+#changeOperator {
+  max-width: 16ch; min-width: 0; min-height: 24px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 #folderPicker {
   width: min(570px, 94vw);
   max-height: 92dvh;

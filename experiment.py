@@ -96,6 +96,7 @@ class ExperimentRun:
         )
         self.state = {
             "name": name,
+            "operator": document.get("operator", ""),
             "status": "running",
             "folder": str(self.folder),
             "jobs": rows,

@@ -81,6 +81,7 @@ async function request(path, body) {
           headers: {
             "Content-Type": "application/json",
             "X-Register-Session": app.token,
+            ...(app.operator?.id ? { "X-Usage-Session": app.operator.id } : {}),
           },
           body: JSON.stringify(body),
         };
@@ -391,6 +392,7 @@ function openWorkspace(doc, token = null) {
   current = newRegion("Job 1");
   regions = [current];
   app.token = token;
+  openOperatorSession(token, doc.operatorSessions);
   app.output = doc.output;
   app.running = false;
   app.dirty = false;

@@ -39,6 +39,21 @@ For an explicit workstation session, including a remote desktop session on the f
 
 The service listens on loopback. The default port is 8765. Use `--port 0` to select an available port. A session accepts one run at a time. **Save experiment** downloads the entire editable queue, including unfinished and held sections.
 
+## Facility usage reports
+
+When a live workstation tab opens, the user can enter a name or initials, or leave the field blank. The prompt explains facility reporting. Refreshing the tab keeps the same operator. Use the operator button in the status bar at handover. A new tab or a new workstation launch starts a new session. Submitting a saved experiment attributes the new run to the current operator. For headless runs, pass `--operator "Alex Smith"` to `register.py run`; an omitted name counts as unnamed.
+
+From the ImageAlignToolkit directory, run:
+
+```powershell
+.\.venv\Scripts\python.exe usage.py
+.\.venv\Scripts\python.exe usage.py --month 2026-12 --csv "$env:USERPROFILE\december-usage.csv"
+```
+
+The report includes overall totals, distinct self-entered names, and a breakdown per name. It counts browser sessions, preview requests and failures, accepted export runs, run outcomes, requested and published moving-image alignments, requested registration methods, and export wall-clock hours. A partial run contributes its successfully published sections. Held sections, linked channel exports and merged files add no alignment counts. An unfinished run shows the last recorded checkpoint. Run hours represent elapsed processing time and can overlap across workstations. Month selection uses the UTC start date. Counting begins with this version. Portable offline editing has no reporting service.
+
+Records default to `usage-data/` in the checkout, which Git ignores. They contain the supplied name, UTC time, random activity ID, counts and outcomes. Image data, file paths and experiment names stay out of these records. For one facility-wide report, set `IMAGE_ALIGN_TOOLKIT_USAGE_DIR` on each workstation to the same writable facility folder before launching. Point the reporting command at it with `--directory`, or use the same environment setting. Each activity has its own file, so machines can write concurrently. Access to named reports follows the folder’s filesystem permissions. Alignment processing continues if the reporting folder is unavailable; the workstation console reports the missed write.
+
 ## Plan an alignment experiment
 
 For example, a reference scan contains tissue sections A and B. Section A also has two microscope images, and section B has a third. Create two section jobs using the same reference slide. In job A, choose the two microscope images and draw the reference box around section A. In job B, select the third image and draw a fresh box around section B. Each job has its own reference landmarks. Each moving image has its own box, matches, transformation and resampling settings.

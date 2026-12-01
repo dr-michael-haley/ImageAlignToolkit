@@ -16,6 +16,7 @@
     <script defer src="experiment.js"></script>
     <script defer src="protocols.js"></script>
     <script defer src="folder-picker.js"></script>
+    <script defer src="operator.js"></script>
     <script defer src="library.js"></script>
     <script defer src="job-board.js"></script>
     <script defer src="workflow-plan.js"></script>
@@ -885,6 +886,7 @@
       <div class="session-info">
         <span class="status-dot" aria-hidden="true"></span>
         <span id="sessionMode">Local editor</span>
+        <button type="button" id="changeOperator" title="Change the operator for future alignments" hidden></button>
         <span class="workspace-name" id="workspaceName">Slide workspace</span>
       </div>
       <span id="status" role="status">Ready</span>
@@ -916,6 +918,19 @@
         </div>
       </div>
     </footer>
+    <dialog id="operatorDialog" aria-labelledby="operatorTitle" aria-describedby="operatorNotice">
+      <form id="operatorForm">
+        <h2 id="operatorTitle">Who is using ImageAlignToolkit?</h2>
+        <p id="operatorNotice">The facility records sessions, previews, alignment methods and counts, run outcomes and compute time. A name you enter appears on your alignment runs and in the facility usage report.</p>
+        <label for="operatorName">Name or initials (optional)</label>
+        <input id="operatorName" maxlength="100" autocomplete="off" autofocus />
+        <p id="operatorError" role="alert"></p>
+        <div class="actions">
+          <button type="button" id="operatorCancel" hidden>Cancel</button>
+          <button type="submit" id="operatorContinue" class="primary">Continue</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="folderPicker" aria-labelledby="folderPickerTitle">
       <form id="folderPickerForm">
         <h2 id="folderPickerTitle">Choose a folder</h2>
