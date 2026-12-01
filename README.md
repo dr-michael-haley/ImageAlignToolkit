@@ -12,6 +12,8 @@ cd ImageAlignToolkit
 .\Start-ImageAlignToolkit.cmd
 ```
 
+For a Windows desktop shortcut, create a shortcut to `Start-ImageAlignToolkit.cmd`. Right-click the shortcut, open **Properties → Shortcut → Change Icon → Browse**, and select [ImageAlignToolkit.ico](ImageAlignToolkit.ico) from the same folder.
+
 The launcher creates the local Python environment on first use. On subsequent launches it checks GitHub for updates to `main`, applies a fast-forward and installs any changed Python requirements. An existing `.venv-valis` also receives dependency updates. Install it initially with **Setup-VALIS.cmd** if you use VALIS. The folder pickers use Tk.
 
 To deliver an update, push the tested changes to `origin/main` from the development checkout. Facility users receive that revision when they next start a session. Starting the launcher during an overnight run reopens the running workstation. To install updates between sessions without opening the application, run `.\Start-ImageAlignToolkit.cmd --update-only`. Close any CLI jobs using that checkout first.
