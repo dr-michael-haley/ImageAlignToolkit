@@ -1,12 +1,13 @@
 """Exercise workstation upgrades against a local Git remote."""
 
+import os
+import shutil
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
 from contextlib import closing
-from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 
@@ -122,22 +123,100 @@ class UpdateTests(unittest.TestCase):
             updater.sync_environment(python, manifest.name)
             self.assertEqual(install.call_count, 3)
 
-    def test_start_during_session_reopens_it_without_an_update(self):
+    def test_start_during_session_launches_another_worker_and_defers_updates(self):
+        first_session = updater.checkout_lock()
+        self.addCleanup(first_session.close)
+
+        def run_worker(args, cwd):
+            first_session.close()
+            self.assertEqual(cwd, self.installed)
+            self.assertEqual(
+                args,
+                [
+                    str(self.installed / ".venv" / updater.VENV_PYTHON),
+                    str(self.installed / "register.py"),
+                    "workstation",
+                ],
+            )
+            with closing(updater.checkout_lock()):
+                pass
+            with self.assertRaisesRegex(RuntimeError, "in use"):
+                updater.update()
+            return 0
+
         with (
-            patch.object(
-                updater,
-                "urlopen",
-                side_effect=lambda *a, **k: BytesIO(
-                    b"<title>ImageAlignToolkit</title>"
-                ),
-            ),
-            patch.object(updater, "update") as update,
-            patch.object(updater.webbrowser, "open") as browser,
+            patch.object(updater, "update_installation") as update,
+            patch.object(updater.subprocess, "call", side_effect=run_worker) as worker,
             patch.object(updater.sys, "argv", ["workstation_update.py"]),
         ):
+            with patch.object(updater.sys, "argv", ["workstation_update.py", "--setup-valis"]):
+                with self.assertRaisesRegex(RuntimeError, "in use"):
+                    updater.main()
             self.assertEqual(updater.main(), 0)
-            browser.assert_called_once_with(updater.WORKSTATION)
+            worker.assert_called_once()
             update.assert_not_called()
+
+    def test_simultaneous_start_waits_for_maintenance_then_locks_the_child_launch(self):
+        maintenance = updater.checkout_lock(updating=True)
+        self.addCleanup(maintenance.close)
+
+        def update_installation():
+            with self.assertRaises(sqlite3.OperationalError):
+                updater.checkout_lock()
+
+        def run_worker(*args, **kwargs):
+            with closing(updater.checkout_lock()):
+                pass
+            with self.assertRaises(sqlite3.OperationalError):
+                updater.checkout_lock(updating=True)
+            return 0
+
+        with (
+            patch.object(updater.time, "sleep", side_effect=lambda _: maintenance.close()) as wait,
+            patch.object(updater, "update_installation", side_effect=update_installation) as update,
+            patch.object(updater.subprocess, "call", side_effect=run_worker) as worker,
+        ):
+            self.assertEqual(updater.launch(), 0)
+            wait.assert_called_once()
+            update.assert_called_once()
+            worker.assert_called_once()
+        with closing(updater.checkout_lock(updating=True)):
+            pass
+
+    def test_read_only_client_starts_with_a_shared_lock(self):
+        with closing(updater.checkout_lock()):
+            pass
+        with (
+            patch.object(Path, "open", side_effect=PermissionError),
+            patch.object(updater, "update_installation") as update,
+            patch.object(updater.subprocess, "call", return_value=0) as worker,
+        ):
+            self.assertEqual(updater.launch(), 0)
+            update.assert_not_called()
+            worker.assert_called_once()
+
+    def test_corrupt_lock_database_does_not_start_an_unguarded_worker(self):
+        (self.installed / ".git" / "imagealign-session.sqlite").write_bytes(b"invalid database")
+        with patch.object(updater.subprocess, "call") as worker:
+            with self.assertRaises(sqlite3.DatabaseError):
+                updater.launch()
+            worker.assert_not_called()
+
+    @unittest.skipUnless(os.name == "nt", "Windows desktop shortcut")
+    def test_windows_launcher_returns_failure_for_busy_maintenance(self):
+        for name in ("Start-ImageAlignToolkit.cmd", "workstation_update.py"):
+            shutil.copy2(Path(__file__).with_name(name), self.installed / name)
+        subprocess.run(
+            [sys.executable, "-m", "venv", "--without-pip", str(self.installed / ".venv")],
+            check=True,
+        )
+        with closing(updater.checkout_lock()):
+            result = subprocess.run(
+                [os.environ["COMSPEC"], "/d", "/c", "Start-ImageAlignToolkit.cmd", "--update-only"],
+                cwd=self.installed, capture_output=True, text=True, timeout=15,
+            )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("checkout is in use", result.stderr)
 
 
 class ValisSetupTests(unittest.TestCase):

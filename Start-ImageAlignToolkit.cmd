@@ -23,7 +23,8 @@ if errorlevel 1 (
     if "%~1"=="" pause
     popd
     exit /b 1
+  ) else (
+    popd
+    exit /b 0
   )
-  popd
-  exit /b 0
 )

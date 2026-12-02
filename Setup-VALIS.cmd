@@ -28,7 +28,7 @@ goto failed
 :setup
 %runner% workstation_update.py --setup-valis
 if errorlevel 1 goto failed
-echo VALIS is ready. Reopen the workstation page to see the new methods.
+echo VALIS is ready. Start the workstation shortcut to use the new methods.
 popd
 exit /b 0
 

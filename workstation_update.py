@@ -8,17 +8,15 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
-import webbrowser
+import time
+from contextlib import closing, nullcontext
 from pathlib import Path
-from urllib.error import URLError
-from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parent
-WORKSTATION = "http://127.0.0.1:8765"
 VENV_PYTHON = Path("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
 
-def checkout_lock(*, updating=False):
+def checkout_lock(*, updating=False, timeout=0):
     """Readers can run together. An update needs exclusive access to this checkout."""
     git_dir = ROOT / ".git"
     if git_dir.is_file():  # Linked Git worktrees have a separate metadata directory.
@@ -29,12 +27,15 @@ def checkout_lock(*, updating=False):
     if not git_dir.is_dir():
         return None
     path = git_dir / "imagealign-session.sqlite"
-    if not updating and path.exists():
-        db = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=0)
-    elif not updating and not os.access(git_dir, os.W_OK):
-        return None
+    if updating:
+        # SQLite can silently open a read-only file for an exclusive read
+        # transaction. Only a maintainer with write access should try an update.
+        with path.open("ab"):
+            pass
+    if not updating and path.is_file():
+        db = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=timeout)
     else:
-        db = sqlite3.connect(path, timeout=0)
+        db = sqlite3.connect(path, timeout=timeout)
     try:
         db.execute("BEGIN EXCLUSIVE" if updating else "BEGIN")
         db.execute("SELECT count(*) FROM sqlite_master").fetchone()
@@ -44,9 +45,24 @@ def checkout_lock(*, updating=False):
     return db
 
 
+def lock_busy(error):
+    return (getattr(error, "sqlite_errorcode", 0) & 0xFF) in (
+        sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED,
+    )
+
+
+def wait_for_session_lock():
+    while True:
+        try:
+            return checkout_lock(timeout=1)
+        except sqlite3.OperationalError as error:
+            if not lock_busy(error):
+                raise
+
+
 def hold_session():
     try:
-        db = checkout_lock()
+        db = checkout_lock(timeout=1)
     except sqlite3.Error as error:
         raise SystemExit(
             f"Could not open this checkout for use. Retry after the update finishes. {error}"
@@ -179,27 +195,77 @@ def setup_valis():
     subprocess.run([str(worker), str(ROOT / "valis_worker.py"), "--check"], check=True)
 
 
-def update():
+def update_installation():
+    update_source()
+    sync_environment(ROOT / ".venv" / VENV_PYTHON, "requirements.txt")
+    optional = ROOT / ".venv-valis" / VENV_PYTHON
+    if optional.is_file():
+        sync_environment(optional, "requirements-valis.txt")
+
+
+def maintenance_lock():
     try:
         db = checkout_lock(updating=True)
-    except sqlite3.Error as error:
+    except sqlite3.OperationalError as error:
+        if not lock_busy(error):
+            raise
         raise RuntimeError(
-            f"This checkout is in use or unavailable for update. Close its sessions and retry. {error}"
+            "This checkout is in use. Close its sessions or wait for the current update before maintenance."
         ) from error
-    try:
-        update_source()
-        sync_environment(ROOT / ".venv" / VENV_PYTHON, "requirements.txt")
-        optional = ROOT / ".venv-valis" / VENV_PYTHON
-        if optional.is_file():
-            sync_environment(optional, "requirements-valis.txt")
-    finally:
-        if db is not None:
-            db.close()
+    return closing(db) if db is not None else nullcontext()
+
+
+def update():
+    with maintenance_lock():
+        update_installation()
+
+
+def launch():
+    waiting = False
+    while True:
+        try:
+            db = checkout_lock(updating=True)
+        except PermissionError:
+            db = wait_for_session_lock()
+            print("Starting your session from the installed read-only checkout.", flush=True)
+            break
+        except sqlite3.OperationalError as error:
+            if not lock_busy(error):
+                raise
+        else:
+            with closing(db) if db is not None else nullcontext():
+                update_installation()
+            db = wait_for_session_lock()
+            break
+
+        # An active workstation allows another reader. An updater excludes both
+        # lock modes; wait for it and retry, including after a failed update.
+        try:
+            db = checkout_lock()
+        except sqlite3.OperationalError as error:
+            if not lock_busy(error):
+                raise
+            if not waiting:
+                print("An update is in progress. Waiting to start your session...", flush=True)
+                waiting = True
+            time.sleep(0.25)
+            continue
+        print("Another session is active. Starting your own session using the installed version.", flush=True)
+        break
+
+    # Keep a reader through child startup so an update cannot change the worker
+    # between selecting the installed version and register.py taking its lock.
+    with closing(db) if db is not None else nullcontext():
+        return subprocess.call(
+            [str(ROOT / ".venv" / VENV_PYTHON), str(ROOT / "register.py"), "workstation"],
+            cwd=ROOT,
+        )
 
 
 def main():
     if sys.argv[1:] == ["--setup-valis"]:
-        setup_valis()
+        with maintenance_lock():
+            setup_valis()
         return 0
     update_only = sys.argv[1:] == ["--update-only"]
     if sys.argv[1:] and not update_only:
@@ -207,26 +273,11 @@ def main():
     if update_only:
         update()
         return 0
-    try:
-        with urlopen(WORKSTATION, timeout=2) as response:
-            existing = b"<title>ImageAlignToolkit</title>" in response.read(4096)
-    except (URLError, OSError):
-        existing = False
-    if existing:
-        print(
-            "Opening the running workstation. Updates are checked after the session closes."
-        )
-        webbrowser.open(WORKSTATION)
-        return 0
-    update()
-    return subprocess.call(
-        [str(ROOT / ".venv" / VENV_PYTHON), str(ROOT / "register.py"), "workstation"],
-        cwd=ROOT,
-    )
+    return launch()
 
 
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+    except (RuntimeError, OSError, sqlite3.Error, subprocess.SubprocessError) as error:
         sys.exit(f"Workstation setup failed: {error}")
