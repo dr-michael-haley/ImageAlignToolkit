@@ -58,6 +58,12 @@
       <symbol id="icon-folder" viewBox="0 0 24 24">
         <path d="M3 7V5a1 1 0 0 1 1-1h6l2 3h8a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7z" />
       </symbol>
+      <symbol id="icon-folder-open" viewBox="0 0 24 24">
+        <path d="M3 18V5h7l2 3h7v3M3 19l3-8h16l-3 8z" />
+      </symbol>
+      <symbol id="icon-drive" viewBox="0 0 24 24">
+        <path d="m3 14 3-9h12l3 9M3 14h18v5H3zM17 16.5h1" />
+      </symbol>
       <symbol id="icon-more" viewBox="0 0 24 24">
         <g fill="currentColor" stroke="none">
           <circle cx="4" cy="12" r="2" />
@@ -932,25 +938,44 @@
         </div>
       </form>
     </dialog>
-    <dialog id="folderPicker" aria-labelledby="folderPickerTitle">
+    <dialog id="folderPicker" aria-labelledby="folderPickerTitle" aria-describedby="folderHelp">
       <form id="folderPickerForm">
-        <h2 id="folderPickerTitle">Choose a folder</h2>
-        <label for="folderPath">Folder path on the workstation</label>
-        <div class="folder-path-row">
-          <input id="folderPath" type="text" autocomplete="off" spellcheck="false"
-            placeholder="Type or paste a folder path" autofocus />
-          <button type="button" id="folderGo">Browse path</button>
+        <header class="folder-heading">
+          <h2 id="folderPickerTitle">Choose a folder</h2>
+          <p id="folderHelp"></p>
+        </header>
+        <div class="folder-toolbar">
+          <div class="folder-arrows" role="group" aria-label="Folder navigation">
+            <button type="button" id="folderBack" aria-label="Back" title="Back (Alt + Left)"><svg class="tool-icon" aria-hidden="true"><use href="#icon-forward"/></svg></button>
+            <button type="button" id="folderForward" aria-label="Forward" title="Forward (Alt + Right)"><svg class="tool-icon" aria-hidden="true"><use href="#icon-forward"/></svg></button>
+            <button type="button" id="folderUp" aria-label="Up one level" title="Up one level (Alt + Up)"><svg class="tool-icon" aria-hidden="true"><use href="#icon-forward"/></svg></button>
+          </div>
+          <div class="folder-address">
+            <svg class="tool-icon" aria-hidden="true"><use href="#icon-folder"/></svg>
+            <input id="folderPath" aria-label="Folder address" type="text" autocomplete="off" spellcheck="false"
+              placeholder="Type or paste a folder path" />
+            <button type="button" id="folderGo" title="Go to this address" aria-label="Go to this address"><svg class="tool-icon" aria-hidden="true"><use href="#icon-forward"/></svg></button>
+          </div>
+          <button type="button" id="folderDesktop" hidden><svg class="tool-icon" aria-hidden="true"><use href="#icon-folder-open"/></svg> <span></span></button>
         </div>
-        <div class="folder-nav">
-          <button type="button" id="folderUp">Up one level</button>
-          <select id="folderDrive" aria-label="Go to drive"></select>
-          <span id="folderLocation"></span>
+        <div class="folder-browser">
+          <nav class="folder-places" aria-label="Workstation locations">
+            <h3>Locations</h3>
+            <div id="folderPlaces"></div>
+          </nav>
+          <div class="folder-contents">
+            <h3>Folder name</h3>
+            <div id="folderChildren" role="listbox" aria-label="Subfolders" tabindex="0"></div>
+            <p id="folderEmpty" hidden>No subfolders here.</p>
+          </div>
         </div>
-        <div id="folderChildren" role="group" aria-label="Subfolders"></div>
-        <p id="folderMessage" role="status"></p>
-        <div class="actions">
-          <button type="button" id="folderCancel">Cancel</button>
-          <button type="submit" id="folderSelect" class="primary">Select folder</button>
+        <div class="folder-footer">
+          <div class="folder-choice"><span>Selected folder</span><strong id="folderSelection"></strong></div>
+          <div class="actions">
+            <button type="button" id="folderCancel">Cancel</button>
+            <button type="submit" id="folderSelect" class="primary">Select folder</button>
+          </div>
+          <p id="folderMessage" role="status"></p>
         </div>
       </form>
     </dialog>

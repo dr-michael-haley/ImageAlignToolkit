@@ -221,6 +221,9 @@ def serve(project, output, port, launch=False, *, state=None, submitted=None):
                             importReview=True,
                             scopedImport=True,
                             folderBrowser=True,
+                            desktopFolderPicker=(
+                                "windows" if sys.platform == "win32" else "desktop"
+                            ),
                             operatorSessions=True,
                             linkedImages=True,
                             displayControls=True,
@@ -351,19 +354,24 @@ def serve(project, output, port, launch=False, *, state=None, submitted=None):
                             "locations": {k: str(project.paths[k]) for k in ids},
                         }
                     )
-                if self.path in ("/api/output-folder", "/api/cycle-folder"):
+                if self.path in (
+                    "/api/pick-folder", "/api/output-folder", "/api/cycle-folder"
+                ):
+                    purpose = {
+                        "/api/output-folder": "output", "/api/cycle-folder": "folder"
+                    }.get(self.path, data.get("purpose"))
+                    if purpose not in ("scanner", "tree", "output", "folder"):
+                        raise ValueError("Unknown folder selection")
                     if not picker_lock.acquire(blocking=False):
                         raise ValueError("A workstation file picker is already open")
                     try:
-                        cycle_folder = self.path == "/api/cycle-folder"
                         start = Path(
                             data.get("directory")
-                            or (project.root if cycle_folder else output)
+                            or (output if purpose == "output" else project.root)
                         ).expanduser()
-                        paths = choose_paths(
-                            "folder" if cycle_folder else "output",
-                            start if start.is_dir() else project.root,
-                        )
+                        if not start.is_absolute() or not start.is_dir():
+                            start = project.root
+                        paths = choose_paths(purpose, start)
                         return self.reply({"directory": paths[0] if paths else None})
                     finally:
                         picker_lock.release()

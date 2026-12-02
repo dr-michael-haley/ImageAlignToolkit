@@ -56,6 +56,7 @@ def browse_folders(data, start):
     return {
         "directory": str(path),
         "listing": str(listing),
+        "start": str(start),
         "parent": str(listing.parent) if listing.parent != listing else None,
         "roots": os.listdrives() if hasattr(os, "listdrives") else [],
         "folders": folders,
@@ -71,28 +72,30 @@ try {
     if (-not [Environment]::UserInteractive) {
         throw 'Start the workstation in an interactive Windows desktop session.'
     }
+    if ($env:IAT_PICK_MODE -ne 'files') {
+        Add-Type -LiteralPath $env:IAT_PICK_HELPER
+    }
     [Windows.Forms.Application]::EnableVisualStyles()
     $owner = [Windows.Forms.Form]::new()
-    $owner.ShowInTaskbar = $false
+    $owner.ShowInTaskbar = $env:IAT_PICK_MODE -ne 'files'
+    $owner.Text = $env:IAT_PICK_TITLE
     $owner.TopMost = $true
     $owner.Opacity = 0
     $owner.Show()
+    $owner.Activate()
+    $paths = @()
     if ($env:IAT_PICK_MODE -eq 'files') {
         $dialog = [Windows.Forms.OpenFileDialog]::new()
         $dialog.Title = $env:IAT_PICK_TITLE
         $dialog.InitialDirectory = $env:IAT_PICK_START
         $dialog.Multiselect = $true
         $dialog.Filter = 'Slide and microscope images|*.mrxs;*.vsi;*.tif;*.tiff;*.png;*.jpg;*.jpeg|All files|*.*'
+        if ($dialog.ShowDialog($owner) -eq [Windows.Forms.DialogResult]::OK) {
+            $paths = @($dialog.FileNames)
+        }
     } else {
-        $dialog = [Windows.Forms.FolderBrowserDialog]::new()
-        $dialog.Description = $env:IAT_PICK_TITLE
-        $dialog.SelectedPath = $env:IAT_PICK_START
-        $dialog.ShowNewFolderButton = $env:IAT_PICK_MODE -eq 'output'
-    }
-    $paths = @()
-    if ($dialog.ShowDialog($owner) -eq [Windows.Forms.DialogResult]::OK) {
-        if ($env:IAT_PICK_MODE -eq 'files') { $paths = @($dialog.FileNames) }
-        else { $paths = @($dialog.SelectedPath) }
+        $path = [ExplorerFolderPicker]::Choose($owner.Handle, $env:IAT_PICK_TITLE, $env:IAT_PICK_START)
+        if ($path) { $paths = @($path) }
     }
     [Console]::WriteLine((ConvertTo-Json -Compress -InputObject $paths))
 } catch {
@@ -147,6 +150,9 @@ def choose(mode, folder):
                     "IAT_PICK_START": str(folder),
                     "IAT_PICK_MODE": mode,
                     "IAT_PICK_TITLE": title,
+                    "IAT_PICK_HELPER": str(
+                        Path(__file__).resolve().with_name("ExplorerFolderPicker.cs")
+                    ),
                 },
                 creationflags=subprocess.CREATE_NO_WINDOW,
             )

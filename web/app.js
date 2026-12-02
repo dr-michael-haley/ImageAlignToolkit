@@ -373,6 +373,7 @@ function openWorkspace(doc, token = null) {
   app.importReview = Boolean(token && doc.importReview);
   app.scopedImport = Boolean(token && doc.scopedImport);
   app.folderBrowser = Boolean(token && doc.folderBrowser);
+  app.desktopFolderPicker = token && doc.desktopFolderPicker;
   app.linkedImages = !token || Boolean(doc.linkedImages);
   app.roundLandmarks = !token || Boolean(doc.roundLandmarks);
   app.runState = null;
