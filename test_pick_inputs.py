@@ -8,10 +8,31 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from pick_inputs import browse_folders, choose, dialog_result
+from pick_inputs import browse_folders, choose, dialog_result, facility_drives
 
 
 class PickerTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "win32", "Windows network mappings")
+    def test_facility_drives_check_letters_and_report_disconnected_mappings(self):
+        query = "ctypes.windll.mpr.WNetGetConnectionW"
+        with patch(query, side_effect=[234, 2250, 1201]) as check:
+            drives = facility_drives()
+        self.assertEqual(
+            [call.args[0] for call in check.call_args_list], ["X:", "H:", "W:"]
+        )
+        self.assertEqual(
+            [d["status"] for d in drives], ["mapped", "unmapped", "disconnected"]
+        )
+        self.assertEqual(
+            [d["name"] for d in drives],
+            ["Bioimaging Isilon", "HIVE (downstairs)", "HIVE (upstairs)"],
+        )
+        with patch(query, side_effect=[0, 1222, 2250]):
+            self.assertEqual(
+                [d["status"] for d in facility_drives()],
+                ["mapped", "unavailable", "unmapped"],
+            )
+
     def test_browsing_and_selecting_workstation_paths(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()

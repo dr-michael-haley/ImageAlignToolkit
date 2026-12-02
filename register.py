@@ -30,7 +30,7 @@ from automatic import matching_warning_pixels, worker_python
 from cycles import import_cycles
 from display import render_layers
 from experiment import EXPERIMENT, ExperimentRun
-from pick_inputs import browse_folders
+from pick_inputs import browse_folders, facility_drives
 from pick_inputs import choose as choose_paths
 from project import BATCH, Project, crop_descriptor, discover_inputs
 from readers import CroppedSlide, contrast_window, display_image, fit_size, image_url
@@ -224,6 +224,8 @@ def serve(project, output, port, launch=False, *, state=None, submitted=None):
                             desktopFolderPicker=(
                                 "windows" if sys.platform == "win32" else "desktop"
                             ),
+                            folderPickerWindowTitle=folder_picker_title,
+                            facilityStorage=sys.platform == "win32",
                             operatorSessions=True,
                             linkedImages=True,
                             displayControls=True,
@@ -339,6 +341,8 @@ def serve(project, output, port, launch=False, *, state=None, submitted=None):
                     return self.reply({"id": session["id"], "name": name})
                 if self.path == "/api/browse-folders":
                     return self.reply(browse_folders(data, project.root))
+                if self.path == "/api/storage-drives":
+                    return self.reply({"drives": facility_drives()})
                 if self.path == "/api/cycles":
                     root = Path(data["directory"]).expanduser()
                     if not root.is_absolute():
@@ -371,7 +375,13 @@ def serve(project, output, port, launch=False, *, state=None, submitted=None):
                         ).expanduser()
                         if not start.is_absolute() or not start.is_dir():
                             start = project.root
-                        paths = choose_paths(purpose, start)
+                        paths = choose_paths(
+                            purpose,
+                            start,
+                            browser_title=(
+                                folder_picker_title if self.path == "/api/pick-folder" else ""
+                            ),
+                        )
                         return self.reply({"directory": paths[0] if paths else None})
                     finally:
                         picker_lock.release()
@@ -527,6 +537,7 @@ def serve(project, output, port, launch=False, *, state=None, submitted=None):
 
     handler = partial(Handler, directory=str(Path(__file__).parent / "web"))
     with ThreadingHTTPServer(("127.0.0.1", port), handler) as server:
+        folder_picker_title = f"ImageAlignToolkit - Choose folder ({server.server_port})"
         url = f"http://127.0.0.1:{server.server_port}"
         print(f"Open {url}  |  {len(project.slides)} slide(s)", flush=True)
         if launch:

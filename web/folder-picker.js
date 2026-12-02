@@ -5,16 +5,21 @@ async function pickWorkstationFolder(purpose, initial = "") {
   if (dialog.open) return null;
   const form = $("folderPickerForm");
   const field = $("folderPath");
+  const filter = $("folderFilter");
   const children = $("folderChildren");
   const message = $("folderMessage");
   const desktop = $("folderDesktop");
   const select = $("folderSelect");
   const session = app.token;
+  const browserTitle = app.desktopFolderPicker === "windows" && app.folderPickerWindowTitle;
+  const fromDrive = document.activeElement?.closest("#storageDrives button")?.dataset.path;
   const history = [];
   let at = -1;
   let revision = 0;
   let location = null;
   let selected = null;
+  let visibleRows = [];
+  let originalTitle;
 
   const [title, help, action] = {
     scanner: ["Choose scanner folder", "Choose the folder containing MRXS or VSI slides, or a slide’s companion folder.", "Find scanner slides"],
@@ -30,6 +35,10 @@ async function pickWorkstationFolder(purpose, initial = "") {
     app.desktopFolderPicker === "windows" ? "Browse in File Explorer…" : "Browse on desktop…";
   dialog.returnValue = "";
   field.value = initial;
+  filter.value = "";
+  filter.disabled = true;
+  $("clearFolderFilter").hidden = true;
+  $("folderPlacesHeading").textContent = $("sharedStorage").hidden ? "Locations" : "Other locations";
   $("folderPlaces").replaceChildren();
   children.replaceChildren();
   children.removeAttribute("aria-activedescendant");
@@ -44,11 +53,26 @@ async function pickWorkstationFolder(purpose, initial = "") {
     } else {
       children.removeAttribute("aria-activedescendant");
     }
-    const path = row?.dataset.path ?? field.value.trim();
-    $("folderSelection").textContent = path || "Choose a folder";
+    const filtering = Boolean(filter.value.trim());
+    const path = row?.dataset.path ?? (filtering ? "" : field.value.trim());
+    $("folderSelection").textContent = path || (filtering ? "Select a matching folder" : "Choose a folder");
     $("folderSelection").title = path;
     select.disabled = !path;
     $("folderGo").disabled = !field.value.trim();
+  }
+
+  function filterFolders() {
+    const query = filter.value.trim().toLocaleLowerCase();
+    $("clearFolderFilter").hidden = !filter.value;
+    visibleRows = [];
+    for (const row of children.children) {
+      row.hidden = !row.dataset.name.includes(query);
+      if (!row.hidden) visibleRows.push(row);
+    }
+    updateChoice(selected?.isConnected && !selected.hidden ? selected : null);
+    const empty = $("folderEmpty");
+    empty.textContent = query ? "No matching folders in this location." : "No subfolders here.";
+    empty.hidden = visibleRows.length > 0;
   }
 
   function updateArrows() {
@@ -63,6 +87,7 @@ async function pickWorkstationFolder(purpose, initial = "") {
       const button = document.createElement("button");
       button.type = "button";
       button.title = path;
+      if (icon === "drive") button.dataset.root = path;
       button.append(planIcon(icon), name);
       if (path === data.listing) button.setAttribute("aria-current", "location");
       button.onclick = () => openPath(path);
@@ -71,6 +96,7 @@ async function pickWorkstationFolder(purpose, initial = "") {
     if (data.start) shortcut(data.start, "Workspace", "folder");
     for (const root of data.roots) shortcut(root, root, "drive");
     $("folderPlaces").replaceChildren(...places);
+    hidePinnedDriveDuplicates();
   }
 
   const isCurrent = (id) => dialog.open && id === revision && session === app.token;
@@ -85,6 +111,7 @@ async function pickWorkstationFolder(purpose, initial = "") {
         dialog.close(data.directory);
         return;
       }
+      filter.value = "";
       location = data;
       field.value = data.directory;
       field.scrollLeft = field.scrollWidth;
@@ -95,7 +122,6 @@ async function pickWorkstationFolder(purpose, initial = "") {
       }
       updateArrows();
       showLocations(data);
-      updateChoice();
       const rows = document.createDocumentFragment();
       for (const [index, folder] of data.folders.entries()) {
         const row = document.createElement("div");
@@ -103,16 +129,24 @@ async function pickWorkstationFolder(purpose, initial = "") {
         row.setAttribute("role", "option");
         row.setAttribute("aria-selected", "false");
         row.dataset.path = folder.path;
+        row.dataset.name = folder.name.toLocaleLowerCase();
         row.title = "Double-click to open " + folder.name;
         row.append(planIcon("folder"), folder.name);
         rows.append(row);
       }
       children.replaceChildren(rows);
       children.scrollTop = 0;
-      $("folderEmpty").hidden = Boolean(data.folders.length);
+      filter.disabled = false;
+      filterFolders();
       message.textContent = "";
     } catch (error) {
       if (isCurrent(id)) {
+        if (action === "initial" && directory && !location) {
+          // A drive can disconnect between the mapping check and the click.
+          await openPath("", "initial");
+          if (isCurrent(id + 1) && location) message.textContent = error.message + " Showing the workspace folder.";
+          return;
+        }
         updateChoice(selected);
         message.textContent = error.message;
       }
@@ -137,18 +171,40 @@ async function pickWorkstationFolder(purpose, initial = "") {
   };
   children.onkeydown = (event) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
-    const rows = children.children;
+    const index = visibleRows.indexOf(selected);
     switch (event.key) {
-      case "ArrowDown": selectRow(selected?.nextElementSibling || selected || rows[0]); break;
-      case "ArrowUp": selectRow(selected?.previousElementSibling || selected || rows[rows.length - 1]); break;
-      case "Home": selectRow(rows[0]); break;
-      case "End": selectRow(rows[rows.length - 1]); break;
+      case "ArrowDown": selectRow(visibleRows[index + 1] || selected); break;
+      case "ArrowUp": selectRow(index < 0 ? visibleRows.at(-1) : visibleRows[Math.max(0, index - 1)]); break;
+      case "Home": selectRow(visibleRows[0]); break;
+      case "End": selectRow(visibleRows.at(-1)); break;
       case "Enter": if (selected) openPath(selected.dataset.path); break;
       default: return;
     }
     event.preventDefault();
   };
 
+  filter.oninput = () => {
+    ++revision;
+    filterFolders();
+    message.textContent = "";
+  };
+  $("clearFolderFilter").onclick = () => {
+    filter.value = "";
+    filter.oninput();
+    filter.focus();
+  };
+  filter.onkeydown = (event) => {
+    if (event.key === "Escape" && filter.value) {
+      event.preventDefault();
+      $("clearFolderFilter").click();
+    } else if (event.key === "Enter" || event.key === "ArrowDown") {
+      event.preventDefault();
+      if (visibleRows.length) {
+        selectRow(visibleRows[0]);
+        children.focus();
+      }
+    }
+  };
   form.onkeydown = (event) => {
     if (event.key === "Enter" && event.target === field) {
       event.preventDefault();
@@ -169,25 +225,39 @@ async function pickWorkstationFolder(purpose, initial = "") {
   };
   field.oninput = () => {
     ++revision; // A slow listing must not overwrite a pasted path.
+    if (filter.value) {
+      filter.value = "";
+      filterFolders();
+    }
     updateChoice();
     message.textContent = "";
   };
   form.onsubmit = (event) => {
     event.preventDefault();
     const path = selected?.dataset.path ?? field.value.trim();
-    if (path) openPath(path, "select");
+    if (!select.disabled && path) openPath(path, "select");
   };
   $("folderCancel").onclick = () => dialog.close("");
   $("folderGo").onclick = () => openPath(field.value);
   $("folderBack").onclick = () => openPath(history[at - 1], "list", at - 1);
   $("folderForward").onclick = () => openPath(history[at + 1], "list", at + 1);
   $("folderUp").onclick = () => openPath(location.parent);
+
+  function restoreBrowserTitle() {
+    if (originalTitle !== undefined && document.title === browserTitle) {
+      document.title = originalTitle;
+    }
+    originalTitle = undefined;
+  }
+
   desktop.onclick = async () => {
     const id = ++revision;
     desktop.disabled = true;
-    message.textContent = app.desktopFolderPicker === "windows"
-      ? "Choose a folder in the Windows dialog. You can also reach it from the taskbar."
-      : "Choose a folder in the workstation dialog.";
+    if (browserTitle) {
+      originalTitle = document.title;
+      document.title = browserTitle;
+    }
+    message.textContent = "Choose a folder in the workstation dialog.";
     try {
       // New output folders are listed from their nearest existing parent.
       const address = field.value.trim().replace(/^"(.*)"$/, "$1");
@@ -205,6 +275,7 @@ async function pickWorkstationFolder(purpose, initial = "") {
     } catch (error) {
       if (isCurrent(id)) message.textContent = error.message;
     } finally {
+      restoreBrowserTitle();
       if (dialog.open && dialog.onclose === onClose) desktop.disabled = false;
     }
   };
@@ -212,12 +283,22 @@ async function pickWorkstationFolder(purpose, initial = "") {
   let onClose;
   const closed = new Promise((resolve) => {
     onClose = dialog.onclose = () => {
+      restoreBrowserTitle();
+      showImportStorage();
+      if (fromDrive) {
+        const opener = [...$("storageDrives").children].find(button => button.dataset.path === fromDrive);
+        opener?.focus({ preventScroll: true });
+      }
       ++revision;
       resolve(session === app.token ? dialog.returnValue || null : null);
     };
   });
   updateChoice();
   updateArrows();
+  if (!$("sharedStorage").hidden) {
+    placeSharedStorage("folderStorageSlot", path => openPath(path));
+    refreshSharedStorage();
+  }
   dialog.showModal();
   children.focus();
   openPath(initial, "initial");

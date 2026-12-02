@@ -374,6 +374,7 @@ function openWorkspace(doc, token = null) {
   app.scopedImport = Boolean(token && doc.scopedImport);
   app.folderBrowser = Boolean(token && doc.folderBrowser);
   app.desktopFolderPicker = token && doc.desktopFolderPicker;
+  app.folderPickerWindowTitle = doc.folderPickerWindowTitle;
   app.linkedImages = !token || Boolean(doc.linkedImages);
   app.roundLandmarks = !token || Boolean(doc.roundLandmarks);
   app.runState = null;
@@ -395,6 +396,7 @@ function openWorkspace(doc, token = null) {
   current = newRegion("Job 1");
   regions = [current];
   app.token = token;
+  initSharedStorage(Boolean(token && doc.facilityStorage));
   openOperatorSession(token, doc.operatorSessions);
   app.output = doc.output;
   app.running = false;

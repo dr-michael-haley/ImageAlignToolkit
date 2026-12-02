@@ -345,6 +345,7 @@ function importSelectionSummary(rows) {
   $("importCount").textContent =
     rows.length + " shown · " + selectedFiles.size + " selected";
   $("importSelected").disabled = importBusy || !selectedFiles.size;
+  $("importStorageSlot").inert = importBusy;
   for (const id of ["chooseFiles", "chooseTree", "addPaths"])
     $(id).disabled = importBusy;
   $("chooseFolder").disabled = importBusy || !app.scopedImport;
@@ -410,7 +411,7 @@ function renderImportGrid(rows) {
   });
 }
 
-async function importImages(mode) {
+async function importImages(mode, initialFolder = "") {
   if (!app.canImport || importBusy) return;
   const selected = mode === "selected";
   const paths = selected
@@ -427,7 +428,7 @@ async function importImages(mode) {
   const isFolder = mode === "scanner" || mode === "tree";
   let folder;
   if (isFolder && app.folderBrowser) {
-    folder = await pickWorkstationFolder(mode);
+    folder = await pickWorkstationFolder(mode, initialFolder);
     if (generation !== importGeneration) return;
     if (!folder) {
       $("importStatus").textContent = "Selection cancelled.";

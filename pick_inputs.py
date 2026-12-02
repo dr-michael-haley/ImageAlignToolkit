@@ -14,6 +14,36 @@ TITLES = {
     "output": "Choose the experiment output folder",
 }
 
+FACILITY_DRIVES = (
+    ("X:", "Bioimaging Isilon"),
+    ("H:", "HIVE (downstairs)"),
+    ("W:", "HIVE (upstairs)"),
+)
+
+
+def facility_drives():
+    """Check network mappings in the current Windows logon session by drive letter."""
+    if sys.platform != "win32":
+        return []
+    import ctypes
+    from ctypes import wintypes
+
+    connection = ctypes.windll.mpr.WNetGetConnectionW
+    connection.argtypes = (
+        wintypes.LPCWSTR, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)
+    )
+    connection.restype = wintypes.DWORD
+    remote = ctypes.create_unicode_buffer(256)
+    # ERROR_MORE_DATA also confirms a mapping. The remote name is not needed.
+    statuses = {0: "mapped", 234: "mapped", 2250: "unmapped", 1201: "disconnected"}
+    drives = []
+    for letter, name in FACILITY_DRIVES:
+        size = wintypes.DWORD(len(remote))
+        code = connection(letter, remote, ctypes.byref(size))
+        status = statuses.get(code, "unavailable")
+        drives.append(dict(letter=letter, name=name, path=letter + "\\", status=status))
+    return drives
+
 
 def browse_folders(data, start):
     """List one workstation directory, or validate the path selected in the browser."""
@@ -72,29 +102,37 @@ try {
     if (-not [Environment]::UserInteractive) {
         throw 'Start the workstation in an interactive Windows desktop session.'
     }
+    [Windows.Forms.Application]::EnableVisualStyles()
+    $handle = [IntPtr]::Zero
     if ($env:IAT_PICK_MODE -ne 'files') {
         Add-Type -LiteralPath $env:IAT_PICK_HELPER
+        $handle = [ExplorerFolderPicker]::FindBrowserOwner($env:IAT_PICK_BROWSER)
     }
-    [Windows.Forms.Application]::EnableVisualStyles()
-    $owner = [Windows.Forms.Form]::new()
-    $owner.ShowInTaskbar = $env:IAT_PICK_MODE -ne 'files'
-    $owner.Text = $env:IAT_PICK_TITLE
-    $owner.TopMost = $true
-    $owner.Opacity = 0
-    $owner.Show()
-    $owner.Activate()
+    if ($handle -eq [IntPtr]::Zero) {
+        $owner = [Windows.Forms.Form]::new()
+        $owner.ShowInTaskbar = $env:IAT_PICK_MODE -ne 'files'
+        $owner.Text = $env:IAT_PICK_TITLE
+        $owner.TopMost = $true
+        $owner.Opacity = 0
+        $owner.Show()
+        $owner.Activate()
+        $handle = $owner.Handle
+    }
     $paths = @()
     if ($env:IAT_PICK_MODE -eq 'files') {
         $dialog = [Windows.Forms.OpenFileDialog]::new()
         $dialog.Title = $env:IAT_PICK_TITLE
         $dialog.InitialDirectory = $env:IAT_PICK_START
         $dialog.Multiselect = $true
+        foreach ($drive in ($env:IAT_PICK_DRIVES -split ';')) {
+            if ($drive) { [void]$dialog.CustomPlaces.Add($drive) }
+        }
         $dialog.Filter = 'Slide and microscope images|*.mrxs;*.vsi;*.tif;*.tiff;*.png;*.jpg;*.jpeg|All files|*.*'
         if ($dialog.ShowDialog($owner) -eq [Windows.Forms.DialogResult]::OK) {
             $paths = @($dialog.FileNames)
         }
     } else {
-        $path = [ExplorerFolderPicker]::Choose($owner.Handle, $env:IAT_PICK_TITLE, $env:IAT_PICK_START)
+        $path = [ExplorerFolderPicker]::Choose($handle, $env:IAT_PICK_TITLE, $env:IAT_PICK_START, ($env:IAT_PICK_DRIVES -split ';'))
         if ($path) { $paths = @($path) }
     }
     [Console]::WriteLine((ConvertTo-Json -Compress -InputObject $paths))
@@ -127,7 +165,7 @@ def dialog_result(command, **options):
     return paths
 
 
-def choose(mode, folder):
+def choose(mode, folder, *, browser_title=""):
     title = TITLES[mode]
     failures = []
     if sys.platform == "win32":
@@ -150,6 +188,11 @@ def choose(mode, folder):
                     "IAT_PICK_START": str(folder),
                     "IAT_PICK_MODE": mode,
                     "IAT_PICK_TITLE": title,
+                    "IAT_PICK_BROWSER": browser_title,
+                    "IAT_PICK_DRIVES": ";".join(
+                        drive["path"] for drive in facility_drives()
+                        if drive["status"] == "mapped"
+                    ),
                     "IAT_PICK_HELPER": str(
                         Path(__file__).resolve().with_name("ExplorerFolderPicker.cs")
                     ),

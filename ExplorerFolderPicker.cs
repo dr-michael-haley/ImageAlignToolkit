@@ -2,9 +2,37 @@
 // Use the Shell common item dialog for its Explorer navigation and address bar.
 using System;
 using System.Runtime.InteropServices;
+using System.Text;
 
 public static class ExplorerFolderPicker
 {
+    private delegate bool WindowVisitor(IntPtr window, IntPtr context);
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(WindowVisitor visitor, IntPtr context);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowText(IntPtr window, StringBuilder title, int capacity);
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr window);
+
+    // The requesting tab temporarily includes the workstation's port in its
+    // title. Only its visible window on this desktop can own the modal picker.
+    public static IntPtr FindBrowserOwner(string tabTitle)
+    {
+        if (String.IsNullOrEmpty(tabTitle)) return IntPtr.Zero;
+        var owner = IntPtr.Zero;
+        var title = new StringBuilder(512);
+        EnumWindows(delegate(IntPtr window, IntPtr context) {
+            if (IsWindowVisible(window) && GetWindowText(window, title, title.Capacity) > 0 &&
+                title.ToString().IndexOf(tabTitle, StringComparison.Ordinal) >= 0)
+            {
+                owner = window;
+                return false;
+            }
+            return true;
+        }, IntPtr.Zero);
+        return owner;
+    }
+
     [ComImport, Guid("42F85136-DB7E-439C-85F1-E4075D135FC8"),
      InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IFileDialog
@@ -27,6 +55,7 @@ public static class ExplorerFolderPicker
         void SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string label);
         void SetFileNameLabel([MarshalAs(UnmanagedType.LPWStr)] string label);
         void GetResult(out IShellItem item);
+        [PreserveSig] int AddPlace(IShellItem item, uint placement);
     }
 
     [ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"),
@@ -38,11 +67,11 @@ public static class ExplorerFolderPicker
         void GetDisplayName(uint format, [MarshalAs(UnmanagedType.LPWStr)] out string name);
     }
 
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, PreserveSig = false)]
-    private static extern void SHCreateItemFromParsingName(
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int SHCreateItemFromParsingName(
         string path, IntPtr context, ref Guid iid, out IShellItem item);
 
-    public static string Choose(IntPtr owner, string title, string start)
+    public static string Choose(IntPtr owner, string title, string start, string[] sharedDrives)
     {
         var classId = new Guid("DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7");
         var dialog = (IFileDialog)Activator.CreateInstance(Type.GetTypeFromCLSID(classId));
@@ -54,10 +83,20 @@ public static class ExplorerFolderPicker
             dialog.GetOptions(out options);
             dialog.SetOptions(options | pickFolders | forceFileSystem | pathMustExist);
             dialog.SetTitle(title);
+            var iid = typeof(IShellItem).GUID;
+            // Each FDAP_TOP insertion goes above the previous shortcut.
+            for (int i = sharedDrives.Length - 1; i >= 0; --i)
+            {
+                IShellItem place;
+                if (String.IsNullOrEmpty(sharedDrives[i]) ||
+                    SHCreateItemFromParsingName(sharedDrives[i], IntPtr.Zero, ref iid, out place) < 0) continue;
+                const uint top = 1;
+                try { dialog.AddPlace(place, top); } // An unavailable shortcut need not block browsing.
+                finally { Marshal.ReleaseComObject(place); }
+            }
             if (System.IO.Directory.Exists(start))
             {
-                var iid = typeof(IShellItem).GUID;
-                SHCreateItemFromParsingName(start, IntPtr.Zero, ref iid, out folder);
+                Marshal.ThrowExceptionForHR(SHCreateItemFromParsingName(start, IntPtr.Zero, ref iid, out folder));
                 dialog.SetFolder(folder);
             }
             int status = dialog.Show(owner);

@@ -15,6 +15,7 @@
     <script defer src="vendor/ag-grid-community-36.3.0.min.js"></script>
     <script defer src="experiment.js"></script>
     <script defer src="protocols.js"></script>
+    <script defer src="shared-storage.js"></script>
     <script defer src="folder-picker.js"></script>
     <script defer src="operator.js"></script>
     <script defer src="library.js"></script>
@@ -208,6 +209,16 @@
               aria-label="Import images into the library"
             >
               <div id="importChoices">
+                <div id="importStorageSlot">
+                  <section id="sharedStorage" aria-labelledby="storageTitle" hidden>
+                    <div class="storage-heading">
+                      <h3 id="storageTitle">Shared storage</h3>
+                      <button type="button" id="refreshStorage" aria-label="Refresh drive mappings">Refresh</button>
+                    </div>
+                    <div id="storageDrives"></div>
+                    <p id="storageNotice" role="status"></p>
+                  </section>
+                </div>
                 <div class="import-sources">
                   <button id="chooseFiles" aria-describedby="filesHelp">
                     Choose image files…
@@ -944,6 +955,7 @@
           <h2 id="folderPickerTitle">Choose a folder</h2>
           <p id="folderHelp"></p>
         </header>
+        <div id="folderStorageSlot"></div>
         <div class="folder-toolbar">
           <div class="folder-arrows" role="group" aria-label="Folder navigation">
             <button type="button" id="folderBack" aria-label="Back" title="Back (Alt + Left)"><svg class="tool-icon" aria-hidden="true"><use href="#icon-forward"/></svg></button>
@@ -960,13 +972,20 @@
         </div>
         <div class="folder-browser">
           <nav class="folder-places" aria-label="Workstation locations">
-            <h3>Locations</h3>
+            <h3 id="folderPlacesHeading">Locations</h3>
             <div id="folderPlaces"></div>
           </nav>
           <div class="folder-contents">
-            <h3>Folder name</h3>
+            <div class="folder-filter">
+              <svg class="tool-icon" aria-hidden="true"><use href="#icon-filter"/></svg>
+              <input id="folderFilter" type="search" aria-label="Filter folders by name"
+                placeholder="Filter folders by name" aria-controls="folderChildren" autocomplete="off" spellcheck="false" />
+              <button type="button" id="clearFolderFilter" aria-label="Clear folder filter" title="Clear folder filter" hidden>
+                <svg class="tool-icon" aria-hidden="true"><use href="#icon-close"/></svg>
+              </button>
+            </div>
+            <p id="folderEmpty" role="status" hidden>No subfolders here.</p>
             <div id="folderChildren" role="listbox" aria-label="Subfolders" tabindex="0"></div>
-            <p id="folderEmpty" hidden>No subfolders here.</p>
           </div>
         </div>
         <div class="folder-footer">
