@@ -8,10 +8,26 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from pick_inputs import browse_folders, choose, dialog_result, facility_drives
+from pick_inputs import browse_folders, choose, dialog_result, facility_drives, open_output_folder
 
 
 class PickerTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "win32", "Windows File Explorer")
+    def test_open_output_folder_only_opens_existing_directories(self):
+        with tempfile.TemporaryDirectory() as temp, patch("pick_inputs.os.startfile") as launch:
+            root = Path(temp)
+            output = root / "Exports & results"
+            output.mkdir()
+            image = output / "merged.ome.tiff"
+            image.touch()
+            for invalid in (image, root / "not created", Path("relative")):
+                with self.assertRaises(ValueError):
+                    open_output_folder(invalid)
+            launch.assert_not_called()
+            self.assertFalse((root / "not created").exists())
+            open_output_folder(output)
+            launch.assert_called_once_with(str(output), "explore")
+
     @unittest.skipUnless(sys.platform == "win32", "Windows network mappings")
     def test_facility_drives_check_letters_and_report_disconnected_mappings(self):
         query = "ctypes.windll.mpr.WNetGetConnectionW"

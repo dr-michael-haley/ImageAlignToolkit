@@ -818,7 +818,7 @@
             </fieldset>
             <p class="muted" id="outputLevelSummary" aria-live="polite"></p>
             <label class="check-option"
-              ><input id="mergeChannels" type="checkbox" /> Also save a merged
+              ><input id="mergeChannels" type="checkbox" checked /> Also save a merged
               OME-TIFF for this region</label
             >
             <p id="mergeNote" class="muted" hidden></p>
@@ -858,7 +858,9 @@
                 placeholder="Workstation default"
                 autocomplete="off"
               /><button id="browseOutput">Browse…</button>
+              <button type="button" id="openOutputFolder" aria-describedby="outputFolderMessage" hidden>Open folder</button>
             </div>
+            <p id="outputFolderMessage" class="folder-open-message" role="status"></p>
             <p class="muted">
               Each run creates a new experiment folder. Included sections run in
               queue order.
@@ -889,6 +891,8 @@
               <progress hidden id="jobProgress" max="1"></progress
               ><span id="jobStatus"></span>
             </div>
+            <button type="button" id="openRunFolder" aria-describedby="runFolderMessage" hidden>Open run folder</button>
+            <p id="runFolderMessage" class="folder-open-message" role="status"></p>
           </div>
         </div>
         <section class="run-report" id="runReport" hidden>

@@ -30,7 +30,7 @@ from automatic import matching_warning_pixels, worker_python
 from cycles import import_cycles
 from display import render_layers
 from experiment import EXPERIMENT, ExperimentRun
-from pick_inputs import browse_folders, facility_drives
+from pick_inputs import browse_folders, facility_drives, open_output_folder
 from pick_inputs import choose as choose_paths
 from project import BATCH, Project, crop_descriptor, discover_inputs
 from readers import CroppedSlide, contrast_window, display_image, fit_size, image_url
@@ -221,6 +221,7 @@ def serve(project, output, port, launch=False, *, state=None, submitted=None):
                             importReview=True,
                             scopedImport=True,
                             folderBrowser=True,
+                            openOutputFolder=True,
                             desktopFolderPicker=(
                                 "windows" if sys.platform == "win32" else "desktop"
                             ),
@@ -341,6 +342,14 @@ def serve(project, output, port, launch=False, *, state=None, submitted=None):
                     return self.reply({"id": session["id"], "name": name})
                 if self.path == "/api/browse-folders":
                     return self.reply(browse_folders(data, project.root))
+                if self.path == "/api/open-output-folder":
+                    directory = data.get("directory", "")
+                    if not isinstance(directory, str):
+                        raise ValueError("Enter a workstation folder path.")
+                    open_output_folder(
+                        Path(directory).expanduser() if directory else output.resolve()
+                    )
+                    return self.reply({"opened": True})
                 if self.path == "/api/storage-drives":
                     return self.reply({"drives": facility_drives()})
                 if self.path == "/api/cycles":

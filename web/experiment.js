@@ -1087,7 +1087,18 @@ function renderWorkflow() {
     $("outputDirectory").placeholder =
       app.output || "Use the compute workstation default";
     $("browseOutput").disabled = !app.token;
+    setOutputFolderButton("openOutputFolder", experimentSettings.directory.trim() || app.output);
+    setOutputFolderButton("openRunFolder", app.runState?.folder);
     renderRunReport(app.runState);
+  }
+}
+function setOutputFolderButton(id, directory = "") {
+  const button = $(id);
+  button.hidden = !app.canOpenOutputFolder || !directory;
+  if (button.value !== directory) {
+    button.value = directory;
+    button.title = directory;
+    $(button.getAttribute("aria-describedby")).textContent = "";
   }
 }
 function renderRunReport(result) {
@@ -1226,6 +1237,21 @@ function initWorkflow() {
       dirty();
     }
   });
+  $("openOutputFolder").onclick = $("openRunFolder").onclick = async (event) => {
+    const button = event.currentTarget;
+    const directory = button.value;
+    const message = $(button.getAttribute("aria-describedby"));
+    const session = app.token;
+    button.disabled = true;
+    message.textContent = "";
+    try {
+      await request("/api/open-output-folder", { directory });
+    } catch (error) {
+      if (session === app.token && directory === button.value) message.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  };
   workflowReady = true;
   $("openSubmitted").onclick = guard(async () =>
     loadJob(await request("/api/submitted-experiment")),

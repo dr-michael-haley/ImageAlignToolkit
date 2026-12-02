@@ -1,7 +1,8 @@
-"""Open file and folder dialogs on the workstation desktop."""
+"""Open file pickers and output folders on the workstation desktop."""
 
 import json
 import os
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -19,6 +20,25 @@ FACILITY_DRIVES = (
     ("H:", "HIVE (downstairs)"),
     ("W:", "HIVE (upstairs)"),
 )
+
+
+def open_output_folder(path):
+    """Open an existing output directory in the workstation's file manager."""
+    if not path.is_absolute():
+        raise ValueError("Enter an absolute workstation path for the output folder.")
+    try:
+        mode = path.stat().st_mode
+    except FileNotFoundError:
+        raise ValueError(
+            f"Folder not found: {path}. New output folders are created when the queue runs."
+        ) from None
+    if not stat.S_ISDIR(mode):
+        raise ValueError(f"Choose a folder: {path} is a file.")
+    if sys.platform == "win32":
+        os.startfile(str(path), "explore")
+    else:
+        opener = "open" if sys.platform == "darwin" else "xdg-open"
+        subprocess.run([opener, str(path)], check=True)
 
 
 def facility_drives():

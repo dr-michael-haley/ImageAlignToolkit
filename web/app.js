@@ -28,7 +28,7 @@ function newRegion(name = "Job 1", reference = null, moving = null) {
     name,
     referenceBox: null,
     referenceLinkedImages: [],
-    mergeChannels: false,
+    mergeChannels: true,
     outputLevels: null,
     sequenceMode: "reference",
     reference,
@@ -373,6 +373,7 @@ function openWorkspace(doc, token = null) {
   app.importReview = Boolean(token && doc.importReview);
   app.scopedImport = Boolean(token && doc.scopedImport);
   app.folderBrowser = Boolean(token && doc.folderBrowser);
+  app.canOpenOutputFolder = Boolean(token && doc.openOutputFolder);
   app.desktopFolderPicker = token && doc.desktopFolderPicker;
   app.folderPickerWindowTitle = doc.folderPickerWindowTitle;
   app.linkedImages = !token || Boolean(doc.linkedImages);

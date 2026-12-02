@@ -1078,10 +1078,12 @@
 }
 .directory-field {
   gap: 5px;
+  flex-wrap: wrap;
   align-items: stretch;
   margin-bottom: 7px;
 }
 .directory-field input[type="text"] {
+  flex: 1 1 12rem;
   min-width: 0;
   margin: 0;
 }
@@ -1092,6 +1094,8 @@
 .settings-section .job-progress {
   overflow-wrap: anywhere;
 }
+.folder-open-message { color: var(--amber); overflow-wrap: anywhere; }
+.folder-open-message:empty { display: none; }
 .run-report {
   margin-top: 16px;
 }
