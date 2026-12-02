@@ -297,6 +297,7 @@ function chooseMoving(key) {
 }
 function updateSlides(keepViews = false) {
   for (const side of ["reference", "moving"]) {
+    if (panes[side].boxDrag) cancelDrawing(panes[side]);
     const slide = editorSlide(side);
     const label = slide ? slideLabel(slide) : "Unassigned";
     panes[side].name.textContent = label;
@@ -852,62 +853,7 @@ function buildPane(side) {
     applyBox(side, fullBox(editorSlide(side)));
   };
   find(".fit-box").onclick = () => fitBox(side);
-  surface.onpointerdown = (event) => {
-    if (!event.isPrimary || event.button !== 0) return;
-    const box = surface.getBoundingClientRect();
-    const start = slidePixel(
-      side,
-      reflectPixel(
-        viewer.viewport,
-        new OpenSeadragon.Point(
-          event.clientX - box.left,
-          event.clientY - box.top,
-        ),
-      ),
-    );
-    if (!start) return;
-    pane.start = start;
-    surface.setPointerCapture(event.pointerId);
-  };
-  function dragBox(event) {
-    const bounds = surface.getBoundingClientRect();
-    const end = slidePixel(
-      side,
-      reflectPixel(
-        viewer.viewport,
-        new OpenSeadragon.Point(
-          event.clientX - bounds.left,
-          event.clientY - bounds.top,
-        ),
-      ),
-      true,
-    );
-    const [x, y] = pane.start;
-    return [
-      Math.min(x, end[0]),
-      Math.min(y, end[1]),
-      Math.abs(x - end[0]) + 1,
-      Math.abs(y - end[1]) + 1,
-    ];
-  }
-  surface.onpointermove = (event) => {
-    if (!pane.start || !surface.hasPointerCapture(event.pointerId)) return;
-    pane.draftBox = dragBox(event);
-    drawMarkers(side);
-  };
-  surface.onpointerup = (event) => {
-    if (!pane.start || !surface.hasPointerCapture(event.pointerId)) return;
-    const box = dragBox(event);
-    cancelDrawing(pane);
-    if (box[2] === 1 && box[3] === 1)
-      status("Drag between opposite corners to draw a box.");
-    else applyBox(side, box);
-    render();
-  };
-  surface.onpointercancel = () => {
-    cancelDrawing(pane);
-    render();
-  };
+  initCropDrag(side, pane, surface);
   viewer.addHandler("open", () => {
     const state = pane.displays.get(pane.slideId);
     viewer.viewport.setRotation(state?.rotation ?? 0, true);
@@ -1163,11 +1109,15 @@ async function openPane(side, retain = false) {
   pane.viewer.open(source);
 }
 function cancelDrawing(pane) {
-  pane.start = null;
+  const surface = pane.el.querySelector(".box-drawing");
+  const drag = pane.boxDrag;
+  pane.boxDrag = null;
   pane.draftBox = null;
-  pane.el.querySelector(".box-drawing").hidden = true;
+  if (drag && surface.hasPointerCapture(drag.pointer)) surface.releasePointerCapture(drag.pointer);
+  surface.hidden = true;
+  surface.style.cursor = "";
 }
-function slidePixel(side, pixel, clamp = false) {
+function slideCoordinates(side, pixel) {
   const pane = panes[side],
     slide = editorSlide(side),
     image = pane.viewer.world.getItemAt(0);
@@ -1175,8 +1125,11 @@ function slidePixel(side, pixel, clamp = false) {
   const loc = image.viewportToImageCoordinates(
     pane.viewer.viewport.pointFromPixel(pixel, true),
   );
-  const x = Math.floor((loc.x * slide.width) / size.x),
-    y = Math.floor((loc.y * slide.height) / size.y);
+  return [(loc.x * slide.width) / size.x, (loc.y * slide.height) / size.y];
+}
+function slidePixel(side, pixel, clamp = false) {
+  const slide = editorSlide(side);
+  const [x, y] = slideCoordinates(side, pixel).map(Math.floor);
   if (!clamp && (x < 0 || y < 0 || x >= slide.width || y >= slide.height))
     return null;
   return [
@@ -1208,7 +1161,7 @@ function fitBox(side, immediate = false) {
     );
   }
 }
-function applyBox(side, box) {
+function applyBox(side, box, { fitView = true } = {}) {
   const slide = editorSlide(side);
   const outside = observations(side).find((p) => !insideBox(p.point, box));
   const message = !validBox(box, slide)
@@ -1242,7 +1195,7 @@ function applyBox(side, box) {
     }
   } else target().box = box;
   dirty();
-  fitBox(side);
+  if (fitView) fitBox(side);
   status(
     "Crop set for " +
       slideLabel(slide) +
@@ -1277,18 +1230,6 @@ function position(side, point) {
 function observations(side) {
   if (side === "moving") return target()?.points ?? [];
   return editorPrevious(side)?.[1].points ?? current.landmarks;
-}
-function drawMarkers(side) {
-  const pane = panes[side];
-  pane.viewer.clearOverlays();
-  syncLandmarks(side);
-  if (!pane.loaded || !pane.viewer.world.getItemAt(0)) return;
-  const box = pane.draftBox || editorBox(side);
-  if (box) {
-    const outline = document.createElement("div");
-    outline.className = "box-outline " + side + (pane.draftBox ? " draft" : "");
-    pane.viewer.addOverlay({ element: outline, location: boxRect(side, box) });
-  }
 }
 function clickPane(side, pixel) {
   if (activeStep !== "editor" || !usesEditorLandmarks()) return;
@@ -1366,15 +1307,6 @@ function render() {
         : "Draw box"
       : "Cancel drawing";
     el.querySelector(".fit-box").disabled = !box || !pane.loaded;
-    const summary = el.querySelector(".box-summary");
-    if (box) {
-      const size = format(box[2]) + " × " + format(box[3]) + " px";
-      const slide = editorSlide(side);
-      summary.textContent =
-        box[2] === slide.width && box[3] === slide.height
-          ? "Whole image · " + size
-          : size + " · at " + format(box[0]) + ", " + format(box[1]);
-    } else summary.textContent = "No box selected";
   }
   if (!landmarksEnabled) {
     current.selected = null;
@@ -1543,7 +1475,8 @@ function render() {
   if (activeStep === "editor")
     for (const side of editorSides) {
       renderPointTools(side);
-      drawMarkers(side);
+      syncLandmarks(side);
+      drawCrop(side);
     }
   renderWorkflow();
 }

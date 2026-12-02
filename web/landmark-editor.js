@@ -13,6 +13,117 @@ function reflectPixel(viewport, pixel) {
     : pixel;
 }
 
+function resizedCrop(box, edge, start, end, slide) {
+  const dx = Math.round(end[0] - start[0]);
+  const dy = Math.round(end[1] - start[1]);
+  let [left, top] = box;
+  let right = left + box[2], bottom = top + box[3];
+  if (edge.includes("left")) left = Math.max(0, Math.min(left + dx, right - 1));
+  if (edge.includes("right")) right = Math.min(slide.width, Math.max(right + dx, left + 1));
+  if (edge.includes("top")) top = Math.max(0, Math.min(top + dy, bottom - 1));
+  if (edge.includes("bottom")) bottom = Math.min(slide.height, Math.max(bottom + dy, top + 1));
+  return [left, top, right - left, bottom - top];
+}
+
+function drawCrop(side) {
+  const { el, viewer, outline, loaded, draftBox } = panes[side];
+  const box = draftBox || editorBox(side);
+  const summary = el.querySelector(".box-summary");
+  if (box) {
+    const size = sizeLabel(box.slice(2));
+    const slide = editorSlide(side);
+    summary.textContent = box[2] === slide.width && box[3] === slide.height
+      ? "Whole image · " + size
+      : size + " · at " + format(box[0]) + ", " + format(box[1]);
+  } else summary.textContent = "No box selected";
+  if (!box || !loaded || !viewer.world.getItemAt(0)) {
+    viewer.removeOverlay(outline);
+    return;
+  }
+  outline.classList.toggle("draft", !!draftBox);
+  const location = boxRect(side, box);
+  if (viewer.getOverlayById(outline)) viewer.updateOverlay(outline, location);
+  else viewer.addOverlay({ element: outline, location });
+}
+
+function initCropDrag(side, pane, surface) {
+  const viewer = pane.viewer;
+  const outline = document.createElement("div");
+  pane.outline = outline;
+  outline.className = "box-outline " + side;
+  const edges = ["right", "bottom-right", "bottom", "bottom-left", "left", "top-left", "top", "top-right"];
+  for (const edge of edges) {
+    const handle = document.createElement("span");
+    handle.dataset.edge = edge;
+    handle.title = "Drag to resize the crop";
+    outline.append(handle);
+  }
+  function orientCursors() {
+    const cursors = ["ew-resize", "nwse-resize", "ns-resize", "nesw-resize"];
+    const turn = Math.round(viewer.viewport.getRotation() / 45);
+    Array.from(outline.children).forEach((handle, index) => {
+      const angle = viewer.viewport.getFlip() ? -(index + turn) : index + turn;
+      handle.style.cursor = cursors[((angle % 4) + 4) % 4];
+    });
+  }
+  viewer.addHandler("open", orientCursors);
+  viewer.addHandler("rotate", orientCursors);
+  viewer.addHandler("flip", orientCursors);
+
+  function pointerPixel(event) {
+    const bounds = viewer.canvas.getBoundingClientRect();
+    return reflectPixel(viewer.viewport, new OpenSeadragon.Point(
+      event.clientX - bounds.left, event.clientY - bounds.top,
+    ));
+  }
+  function begin(event) {
+    if (!event.isPrimary || event.button !== 0 || !pane.loaded || pane.boxDrag) return;
+    const edge = event.target.dataset.edge;
+    const pixel = pointerPixel(event);
+    const start = edge ? slideCoordinates(side, pixel) : slidePixel(side, pixel);
+    if (!start) return;
+    event.preventDefault();
+    event.stopPropagation();
+    pane.boxDrag = { start, edge, box: editorBox(side), pointer: event.pointerId };
+    if (edge) {
+      surface.style.cursor = event.target.style.cursor;
+      surface.hidden = false;
+    }
+    surface.setPointerCapture(event.pointerId);
+  }
+  outline.onpointerdown = surface.onpointerdown = begin;
+  function dragBox(event, drag) {
+    const pixel = pointerPixel(event);
+    if (drag.edge)
+      return resizedCrop(drag.box, drag.edge, drag.start, slideCoordinates(side, pixel), editorSlide(side));
+    const [x, y] = drag.start, [endX, endY] = slidePixel(side, pixel, true);
+    return [Math.min(x, endX), Math.min(y, endY), Math.abs(x - endX) + 1, Math.abs(y - endY) + 1];
+  }
+  surface.onpointermove = (event) => {
+    const drag = pane.boxDrag;
+    if (drag?.pointer !== event.pointerId) return;
+    pane.draftBox = dragBox(event, drag);
+    drawCrop(side);
+  };
+  surface.onpointerup = (event) => {
+    const drag = pane.boxDrag;
+    if (drag?.pointer !== event.pointerId) return;
+    const box = dragBox(event, drag);
+    cancelDrawing(pane);
+    if (!drag.edge && box[2] === 1 && box[3] === 1) {
+      status("Drag between opposite corners to draw a box.");
+    } else if (!drag.edge || box.some((n, i) => n !== drag.box[i])) {
+      if (!applyBox(side, box, { fitView: !drag.edge })) return;
+    }
+    render();
+  };
+  surface.onlostpointercapture = surface.onpointercancel = (event) => {
+    if (pane.boxDrag?.pointer !== event.pointerId) return;
+    cancelDrawing(pane);
+    render();
+  };
+}
+
 function pendingMatches(side) {
   const placed = new Set(observations(side).map((p) => p.id));
   return observations(otherSide(side))

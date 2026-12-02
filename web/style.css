@@ -788,16 +788,53 @@ dialog input {
   touch-action: none;
 }
 .box-outline {
-  border: 2px solid var(--mint);
+  --crop-colour: var(--mint);
+  position: relative;
+  border: 2px solid var(--crop-colour);
   box-shadow: 0 0 0 100vmax rgb(4 13 15 / 42%);
   pointer-events: none;
   box-sizing: border-box;
 }
 .box-outline.moving {
-  border-color: var(--amber);
+  --crop-colour: var(--amber);
 }
 .box-outline.draft {
   border-style: dashed;
+}
+.box-outline [data-edge] {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+}
+.box-outline [data-edge="top"], .box-outline [data-edge="bottom"] {
+  left: 0;
+  right: 0;
+  height: 14px;
+}
+.box-outline [data-edge="left"], .box-outline [data-edge="right"] {
+  top: 0;
+  bottom: 0;
+  width: 14px;
+}
+.box-outline [data-edge^="top"] { top: -8px; }
+.box-outline [data-edge^="bottom"] { bottom: -8px; }
+.box-outline [data-edge$="left"] { left: -8px; }
+.box-outline [data-edge$="right"] { right: -8px; }
+.box-outline [data-edge*="-"] {
+  width: 14px;
+  height: 14px;
+  z-index: 1;
+}
+.box-outline [data-edge*="-"]::after, .box-outline [data-edge]:hover::after {
+  content: "";
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  background: var(--crop-colour);
 }
 .bounds-grid {
   display: grid;
