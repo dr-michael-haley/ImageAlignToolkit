@@ -56,6 +56,9 @@
       <symbol id="icon-chevron" viewBox="0 0 24 24">
         <path d="m9 5 7 7-7 7" />
       </symbol>
+      <symbol id="icon-external" viewBox="0 0 24 24">
+        <path d="M14 4h6v6m0-6L10 14m0-9H5v14h14v-5" />
+      </symbol>
       <symbol id="icon-folder" viewBox="0 0 24 24">
         <path d="M3 7V5a1 1 0 0 1 1-1h6l2 3h8a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7z" />
       </symbol>
@@ -166,7 +169,7 @@
         </button>
       </nav>
       <select id="stepPicker" aria-label="Workflow step"></select>
-      <nav class="file-actions" aria-label="Experiment files">
+      <nav class="file-actions" aria-label="Experiment files and help">
         <button
           id="loadJob"
           aria-label="Open experiment"
@@ -182,6 +185,24 @@
         >
           Save<span class="file-kind"> experiment</span>
         </button>
+        <div class="help-menu">
+          <button type="button" class="help-toggle" popovertarget="helpTutorials">
+            Help
+            <svg class="tool-icon" aria-hidden="true"><use href="#icon-chevron" /></svg>
+          </button>
+          <div id="helpTutorials" popover="auto">
+            <h2>Tutorials</h2>
+            <a
+              href="https://guidejar.com/guides/318f3af3-76f2-4486-9af1-2f5be0c0499e"
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-description="Opens in a new tab"
+            >
+              Manual registration with control points
+              <svg class="tool-icon" aria-hidden="true"><use href="#icon-external" /></svg>
+            </a>
+          </div>
+        </div>
       </nav>
       <input type="file" accept=".json" id="workspaceFile" hidden /><input
         type="file"

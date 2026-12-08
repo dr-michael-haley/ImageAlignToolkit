@@ -1134,7 +1134,7 @@
   }
 }
 
-@media (max-width: 1220px) {
+@media (max-width: 1300px) {
   .file-kind {
     display: none;
   }
@@ -1155,9 +1155,9 @@
 }
 @media (max-width: 650px) {
   .mast {
+    --mast-inset: 10px;
     gap: 8px;
     min-height: 44px;
-    padding: 0 10px;
   }
   .file-actions button {
     min-height: 32px;

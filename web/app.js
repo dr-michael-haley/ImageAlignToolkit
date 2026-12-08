@@ -1617,8 +1617,12 @@ $("boundsForm").onsubmit = (event) => {
 };
 $("cancelBox").onclick = () => $("boundsDialog").close();
 $("wholeBox").onclick = () => fillBounds(fullBox(editorSlide(boundsSide)));
+const helpTutorials = $("helpTutorials");
+helpTutorials.onclick = (event) => {
+  if (event.target.closest("a")) helpTutorials.hidePopover();
+};
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") {
+  if (event.key === "Escape" && !helpTutorials.matches(":popover-open")) {
     for (const p of Object.values(panes)) {
       cancelDrawing(p);
       cancelPointDrag(p);
