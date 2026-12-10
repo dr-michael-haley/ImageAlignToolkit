@@ -26,6 +26,7 @@ from readers import (
     CroppedSlide,
     descriptor,
     discover,
+    existing_input_path,
     open_slide,
     preview,
     series_count,
@@ -175,7 +176,7 @@ def discover_inputs(inputs, *, scope=None):
 
 class Project:
     def __init__(self, root, inputs=None):
-        self.root = Path(root).resolve(strict=True)
+        self.root = existing_input_path(root)
         if not self.root.is_dir():
             raise ValueError("Supply a slide project directory")
         self.slides = {}

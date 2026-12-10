@@ -6,6 +6,7 @@ pillow>=10
 openslide-python>=1.4,<2
 openslide-bin>=4,<5
 slideio>=2.11,<3
+openreadout>=0.4,<0.5; sys_platform == "win32"
 tifffile>=2025.10.16
 zarr>=3.1,<4
 imagecodecs>=2025.8.2

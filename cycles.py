@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from readers import Slide, open_slide
+from readers import Slide, existing_input_path, open_slide
 
 
 class RoundSlide(Slide):
@@ -92,7 +92,7 @@ def round_descriptor(title, sources):
 
 
 def import_cycles(project, root, marker, order):
-    root = Path(root).resolve(strict=True)
+    root = existing_input_path(root)
     if not root.is_dir() or not isinstance(marker, str) or not marker.strip():
         raise ValueError(
             "Choose a tissue or experiment folder and enter the shared channel filename stem"

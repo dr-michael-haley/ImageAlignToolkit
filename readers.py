@@ -4,6 +4,7 @@ import base64
 import io
 import math
 import os
+import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import ClassVar
@@ -268,10 +269,8 @@ def mirax_filters(props):
 
 
 class Olympus(Slide):
-    def __init__(self, path, index):
-        import slideio
-
-        self.slide = slideio.open_slide(str(path), "VSI")
+    def __init__(self, path, index, source):
+        self.slide = source
         self.scene = self.slide.get_scene(index)
         scene = self.scene
         self.objective = scene.magnification if scene.magnification > 0 else None
@@ -314,6 +313,162 @@ class Olympus(Slide):
 
     def close(self):
         self.scene = self.slide = None
+
+
+def vsi_main_images(source):
+    """Match SlideIO's main/EFI scenes in numeric ETS stack order."""
+    stacks = {}
+    for key, collection in source.vendor["records"].items():
+        if key.split("[", 1)[0] != "2000":
+            continue
+        for key, volume in collection.items():
+            # Olympus collection / volume / stack properties / stack type.
+            if (
+                key.startswith("2001[")
+                and key.endswith("]")
+                and "2005" in volume
+                and volume["2005"].get("2074", 0) in (0, 64)
+            ):
+                stack = int(key[5:-1])
+                if stack in stacks:
+                    raise ValueError(f"Ambiguous main VSI stack {stack}.")
+                stacks[stack] = []
+    for image in source.images:
+        stack = image.get("extra", {}).get("stack_id")
+        if stack in stacks:
+            stacks[stack].append(image)
+    result = []
+    for stack in sorted(stacks):
+        if len(stacks[stack]) != 1:
+            raise ValueError(
+                f"Expected one readable ETS image for main stack {stack}. "
+                "Check its companion files and read access."
+            )
+        image = stacks[stack][0]
+        # This decoder uses only the first frame file in a split stack. Never
+        # register a partial acquisition as if it contained every plane.
+        companion = Path(source.path).parent / image["extra"]["ets_file"]
+        frames = list(companion.parent.glob("frame*.ets"))
+        if len(frames) != 1 or frames[0] != companion:
+            raise ValueError(
+                f"Cannot read the complete VSI stack in {companion.parent}. "
+                "Open a local copy of this dataset with all its ETS files."
+            )
+        result.append(image)
+    if not result:
+        raise ValueError("No readable main image stacks found in the VSI dataset.")
+    return result
+
+
+class NetworkOlympus(Slide):
+    """Read ETS tiles in place when Windows denies SlideIO's canonical path lookup."""
+
+    def __init__(self, path, index, source, image):
+        self.source, self.image = source, image["index"]
+        if image["size_z"] != 1 or image["size_t"] != 1:
+            raise ValueError(
+                "This scene contains multiple Z or time planes. Supply a 2D scene."
+            )
+        self.width, self.height = image["size_x"], image["size_y"]
+        self.dtype = np.dtype(image["pixel_type"])
+        self.title = f"{path.name} · {image.get('name') or f'Scene {index + 1}'}"
+        self.samples = image.get("samples_per_pixel", 1)
+        if self.samples > 1 and image["size_c"] > 1:
+            raise ValueError(
+                "This VSI combines interleaved samples with separate channels. Open a local copy with SlideIO."
+            )
+        channels = image.get("channels") or []
+        self.names = [
+            (channels[c].get("name") if c < len(channels) else None)
+            or f"Channel {c + 1}"
+            for c in range(image["size_c"] * self.samples)
+        ]
+        spacing = image.get("physical_size") or {}
+        unit = {"µm": 1, "μm": 1, "um": 1, "nm": 0.001, "mm": 1000, "m": 1e6}.get(
+            spacing.get("unit")
+        )
+        # SlideIO serializes the scanner calibration to six decimals before its
+        # metre-to-micrometre conversion. Saved jobs compare these values exactly.
+        self.mpp = tuple(
+            round(spacing[a] * unit, 6) * 1e-6 * 1e6
+            if unit and spacing.get(a)
+            else None
+            for a in "xy"
+        )
+        self.objective = (image.get("objective") or {}).get("nominal_magnification")
+        # SlideIO exposes complete pixels at each downsample (floor); the ETS
+        # decoder can also expose a partial last row/column for odd dimensions.
+        self.levels = []
+        for number, level in enumerate(source.levels(self.image)):
+            w, h = max(1, self.width >> number), max(1, self.height >> number)
+            if (
+                level["level"] != number
+                or level["size_x"] not in (w, w + 1)
+                or level["size_y"] not in (h, h + 1)
+            ):
+                raise ValueError("Unsupported VSI pyramid geometry.")
+            self.levels.append((w, h))
+
+    @property
+    def level_dimensions(self):
+        return self.levels
+
+    def read_native(self, level, rect, channel):
+        plane, sample = divmod(channel, self.samples)
+        block = self.source.read_plane(
+            image=self.image, c=plane, level=level, region=rect
+        )
+        return block if self.samples == 1 else block[:, :, sample]
+
+    def read(self, rect, size, channel):
+        x, y, w, h = rect
+        level = min(
+            len(self.levels) - 1,
+            max(0, math.floor(math.log2(min(w / size[0], h / size[1])))),
+        )
+        # Shallow pyramids can still require a large native region for an overview.
+        # Split only downsampled reads, keeping the requested output pixel grid.
+        sx, sy = w / size[0], h / size[1]
+        if w * h / 4**level <= max(4_194_304, size[0] * size[1] * 4):
+            return self.read_detail(rect, size, channel, level, exact=True)
+        result = np.empty(size[::-1], self.dtype)
+        dx, dy = (max(1, int(2048 * 2**level / scale)) for scale in (sx, sy))
+        for top in range(0, size[1], dy):
+            for left in range(0, size[0], dx):
+                nx, ny = min(dx, size[0] - left), min(dy, size[1] - top)
+                part = (x + left * sx, y + top * sy, nx * sx, ny * sy)
+                result[top : top + ny, left : left + nx] = self.read_detail(
+                    part, (nx, ny), channel, level, exact=True
+                )
+        return result
+
+    def close(self):
+        self.source.close()
+
+
+def read_vsi(path, index=None):
+    import slideio
+
+    try:
+        source = slideio.open_slide(str(path), "VSI")
+    except RuntimeError as error:
+        if sys.platform != "win32" or not str(error).lower().startswith("canonical:"):
+            raise
+    else:
+        return source.num_scenes if index is None else Olympus(path, index, source)
+
+    import openreadout
+
+    source = openreadout.File(path)
+    try:
+        images = vsi_main_images(source)
+        if index is not None:
+            return NetworkOlympus(path, index, source, images[index])
+    except BaseException:
+        source.close()
+        raise
+    source.close()
+    return len(images)
 
 
 class OmeTiff(Slide):
@@ -561,6 +716,18 @@ RASTER_SUFFIXES = (".png", ".jpg", ".jpeg")
 IMAGE_SUFFIXES = (".vsi", ".mrxs", ".tif", ".tiff", *RASTER_SUFFIXES)
 
 
+def existing_input_path(path):
+    path = Path(path).expanduser()
+    try:
+        return path.resolve(strict=True)
+    except PermissionError:
+        if os.name != "nt":
+            raise
+        # SMB can deny final-name lookup even when the path itself is accessible.
+        path.stat()
+        return Path(os.path.abspath(path))
+
+
 def scanner_companion_markers(folder):
     """Resolve a selected MRXS or VSI data directory back to its marker."""
     names = {folder.name.casefold() + ".mrxs"}
@@ -612,16 +779,14 @@ def series_count(path):
     if path.suffix.lower() in RASTER_SUFFIXES:
         return 1
     if path.suffix.lower() == ".vsi":
-        import slideio
-
         try:
-            count = slideio.open_slide(str(path), "VSI").num_scenes
+            count = read_vsi(path)
             if count:
                 return count
             raise ValueError("No main image scenes found")
         except Exception as error:
             raise ValueError(
-                f"Could not read VSI scenes. Keep the original _{path.stem}_ companion folder beside the .vsi file. {error}"
+                f"Could not read VSI scenes. Check read access to {path.name} and its _{path.stem}_ companion folder. {error}"
             ) from error
     if path.suffix.lower() == ".mrxs":
         if not path.with_suffix("").is_dir():
@@ -638,7 +803,7 @@ def series_count(path):
 def open_slide(path, index):
     reader = {
         ".mrxs": Mirax,
-        ".vsi": Olympus,
+        ".vsi": read_vsi,
         **dict.fromkeys(RASTER_SUFFIXES, Raster),
     }.get(path.suffix.lower(), OmeTiff)(path, index)
     if reader.dtype.name not in (

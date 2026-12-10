@@ -33,7 +33,14 @@ from experiment import EXPERIMENT, ExperimentRun
 from pick_inputs import browse_folders, facility_drives, open_output_folder
 from pick_inputs import choose as choose_paths
 from project import BATCH, Project, crop_descriptor, discover_inputs
-from readers import CroppedSlide, contrast_window, display_image, fit_size, image_url
+from readers import (
+    CroppedSlide,
+    contrast_window,
+    display_image,
+    existing_input_path,
+    fit_size,
+    image_url,
+)
 
 
 def start_run_usage(document, experiment):
@@ -596,7 +603,7 @@ def main():
         args.slides = []
         args.output = Path.home() / "ImageAlignToolkit-results"
     first = (
-        args.slides[0].expanduser().resolve(strict=True) if args.slides else Path.home()
+        existing_input_path(args.slides[0]) if args.slides else Path.home()
     )
     project = Project(first if first.is_dir() else first.parent, args.slides)
     try:
