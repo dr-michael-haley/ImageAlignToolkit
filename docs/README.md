@@ -4,7 +4,7 @@ For installation and a first alignment, start with the [Windows quick start](../
 
 | Topic | Jump to |
 | --- | --- |
-| Setting up a workstation | [Updates and shared Windows installations](#workstation-operation) · [Importing files and folders](#importing-files-and-folders) · [Usage reports](#usage-reports) |
+| Setting up a workstation | [Updates and shared Windows installations](#workstation-operation) · [Drive shortcuts](#configure-drive-shortcuts) · [Importing files and folders](#importing-files-and-folders) · [Usage reports](#usage-reports) |
 | Building an experiment | [Jobs and protocols](#plan-an-alignment-experiment) · [Cyclic IF and linked images](#cyclic-if-sequences) · [Landmarks and crops](#register-tissue-regions) |
 | Writing aligned images | [Pyramid levels](#choose-registration-and-output-resolutions) · [Fluorescence and merged export](#fluorescence-display-and-merged-export) · [Geometry and file formats](#input-and-output-geometry) · [Storage estimates](#compute-and-storage) |
 | Running and maintaining the software | [Offline editor and CLI](#static-editor-and-separate-compute) · [VALIS setup](#optional-valis-registration) · [Verification](#verification) · [Licences](#licences-and-third-party-notices) |
@@ -26,6 +26,25 @@ To start a session with a preloaded slide directory and a specific output locati
 ```
 
 The service listens on loopback. The default port for `register.py serve` is 8765. Use `--port 0` to select an available port. The Windows launcher chooses a port automatically and defaults to `ImageAlignToolkit-results` in your user folder for output. A session accepts one run at a time. **Save experiment** downloads the entire editable queue, including unfinished and held sections.
+
+### Configure drive shortcuts
+
+On Windows, **Shared storage** shows the [default drive shortcuts](../storage-drives.json) in Image import and the folder browser. Available shortcuts also appear in the native Windows file and folder pickers. To choose shortcuts for your installation, run this command once from the ImageAlignToolkit folder.
+
+```powershell
+Copy-Item storage-drives.json storage-drives.local.json
+```
+
+Edit `storage-drives.local.json` with a text editor and save it as UTF-8. List the drives in display order. For example, this pins a mapped network drive and a local data disk.
+
+```json
+[
+  {"letter": "R:", "name": "Research slides"},
+  {"letter": "D:", "name": "Microscope data", "type": "local"}
+]
+```
+
+Choose **Refresh** in **Shared storage** to see the changes. Each Windows session checks its own drive mappings. A network shortcut needs its drive letter mapped in Windows, and a local shortcut checks that the drive root is accessible. Use `[]` for an empty shortcut list, or remove the local file to restore the defaults. Other folders remain available through the picker. Everyone using the same installation shares this file, and Git updates preserve it.
 
 ## Importing files and folders
 
@@ -249,7 +268,7 @@ $env:IMAGE_ALIGN_TOOLKIT_TEST_VALIS = "1"
 
 ## Licences and third-party notices
 
-ImageAlignToolkit does not currently declare a project-wide licence. The repository bundles two JavaScript libraries with their own notices.
+ImageAlignToolkit is distributed under the [MIT License](../LICENSE). The bundled JavaScript libraries retain their own notices.
 
 | Bundled library | Used for | Licence |
 | --- | --- | --- |

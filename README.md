@@ -34,6 +34,8 @@ Set up and preview alignments in your browser. Your workstation reads the origin
 
 **Using VALIS?** Between sessions, run `Setup-VALIS.cmd` once, then launch ImageAlignToolkit again. Manual landmarks and phase correlation with SIFT work with the standard installation. [VALIS setup and verification](docs/README.md#optional-valis-registration)
 
+To pin your own network drives or local data disks in the file pickers, see [Configure drive shortcuts](docs/README.md#configure-drive-shortcuts).
+
 ## Your first alignment
 
 1. **Image import → Jobs.** Choose individual files or scan a folder and its subfolders. Click **Import selected**, then drag your fixed image into **Reference image** and the image you want to align into **Moving images**.
@@ -42,3 +44,7 @@ Set up and preview alignments in your browser. Your workstation reads the origin
 4. **Queue → Output & run.** Include the jobs you want and set their order. Choose the output folder, pyramid levels and whether to save a merged OME-TIFF. Click **Run queued sections**, then **Open run folder** to find the results.
 
 For an illustrated walkthrough, open **Help → Manual registration with control points** in the app. For multi-image jobs, scanner format details, offline processing and usage reporting, see the [technical reference](docs/README.md).
+
+## Licence
+
+ImageAlignToolkit is distributed under the [MIT License](LICENSE).
